@@ -613,9 +613,15 @@ export default function ErrorDetailPage() {
                 correctCount: item.correctCount,
                 correctStreak: item.correctStreak,
             });
-            toast.success(result.degraded
-                ? "深度思考超时，已改用快速模式重新解题，请核对解析"
-                : t.editor?.reanswerSuccess || "✅ 答案和解析已更新");
+            // 解析结论与 AI 提交答案冲突且已高置信校正时，明确告知用户，
+            // 避免「答案被悄悄改了」的困惑（v1.31.4）。
+            if (result.answerSource === "analysis" && result.answerConflict) {
+                toast.success("✅ 答案和解析已更新；原答案与解析结论不一致，已按解析结论校正，请核对");
+            } else {
+                toast.success(result.degraded
+                    ? "深度思考超时，已改用快速模式重新解题，请核对解析"
+                    : t.editor?.reanswerSuccess || "✅ 答案和解析已更新");
+            }
         } catch (error: any) {
             console.error("Reanswer failed:", error);
             const msg = String(error?.data?.message || error?.message || "");

@@ -92,6 +92,37 @@ export function findConclusionExpr(analysis: string): string {
   return "";
 }
 
+/**
+ * 纯数值结论提取（v1.31.4）：区间版 findConclusionExpr 只认 [..]/(..)，
+ * 遇到「最大值为 7」「答案为 5」这类整数/小数答案完全抓不到，导致答案错、
+ * 解析对时冲突检测形同虚设（如 h(x)=x+√(x-1) 题：答案 5 / 结论 7）。
+ *
+ * 只在强结论语境（综上/最大值/最小值/最终答案/答案）后紧跟数值时命中，
+ * 刻意不收「所以/因此 + 变量等式」，避免把中间步骤 n=8、h(x_i)>1 误当结论。
+ */
+const NUMERIC_CONCLUSION_RE =
+  /(?:综上(?:所述)?|最终(?:答案|结论|结果)|最大值|最小值|答案)\s*(?:为|是|：|:)?\s*(?:\$?\s*[a-zA-Z]{1,4}\s*(?:的最大|最小的)?值?\s*(?:为|是|=)?\s*)?\$?\s*(-?\d+(?:\.\d+)?)/g;
+
+export function findNumericConclusion(analysis: string): string {
+  if (!analysis) return "";
+  const flat = analysis
+    .replace(/<final_answer>[\s\S]*?<\/final_answer>/gi, " ")
+    .replace(/\$/g, " ");
+  const matches = [...flat.matchAll(NUMERIC_CONCLUSION_RE)];
+  return matches.length ? matches[matches.length - 1][1].trim() : "";
+}
+
+/** 纯数值文本（可含 $ 定界符 / \boldsymbol{}），用于判断能否安全数值覆盖 */
+function isPlainNumber(text: string): boolean {
+  if (!text) return false;
+  const t = text
+    .replace(/\\boldsymbol\{([^{}]*)\}/g, "$1")
+    .replace(/\$/g, "")
+    .replace(/\\left|\\right|\\,|\\!|\\;/g, "")
+    .trim();
+  return /^-?\d+(?:\.\d+)?$/.test(t);
+}
+
 export interface AnswerConflict {
   conflict: boolean;
   /** 解析末尾的最终结论表达式，供用户一键采用 */
@@ -158,10 +189,13 @@ export interface DerivedAnswer {
 }
 
 /**
- * 服务端单一真相源：以解析正文推导出的结论为准，交叉校验 AI 的两次答案输出。
+ * 服务端单一真相源：解析正文确定性推导出的结论优先，交叉校验 AI 的两次答案输出。
  *
- * 只在「模型答案本身是区间」且「解析里能提取到结论区间」时才会覆盖；
- * 其余情况一律原样返回，宁可漏改也不误改。
+ * 覆盖是「高置信」的，只在两类情形自动改写，其余一律原样返回、宁可漏改不误改：
+ *   1) 区间答案：模型答案是区间 + 解析结论是区间 + 不等价 → 以解析结论为准；
+ *   2) 纯数值答案（v1.31.4）：模型答案是纯数值 + 解析「最大值/答案」结论是纯数值 + 不等价
+ *      → 以解析结论为准。修复「答案 5 / 解析结论 7」这类整数题静默存错答案。
+ * 选择题、文字结论、无法确定性提取结论的情况绝不覆盖。
  */
 export function deriveAnswerFromAnalysis(
   rawAnalysis: string,
@@ -169,26 +203,35 @@ export function deriveAnswerFromAnalysis(
   finalAnswer: string,
 ): DerivedAnswer {
   const modelAnswer = (finalAnswer || rawAnswer || "").trim();
-  const derived = findConclusionExpr(rawAnalysis);
-  const modelExprs = intervals(modelAnswer);
+  // 区间结论优先；没有区间结论时回退到纯数值结论
+  const derived = findConclusionExpr(rawAnalysis) || findNumericConclusion(rawAnalysis);
 
-  if (!derived || !modelExprs.length) {
+  if (!derived) {
     return { answerText: modelAnswer, derived: "", conflict: false, source: "model" };
   }
-
-  const nDerived = normalize(derived);
-  const nModel = normalize(modelAnswer);
-  const agree =
-    nModel === nDerived || nModel.includes(nDerived) || modelExprs.includes(nDerived);
-
-  if (agree) {
+  // 等价判断先剥 \boldsymbol{} 等纯装饰宏："$\boldsymbol{7}$" 与 "7" 是同一个答案，
+  // 否则会被误判为冲突、把正确答案也"覆盖"一遍并弹提示（线上实测发现的误报）。
+  const strippedModel = modelAnswer
+    .replace(/\\boldsymbol\{([^{}]*)\}/g, "$1")
+    .replace(/\$/g, "")
+    .trim();
+  if (answersEquivalent(modelAnswer, derived) || answersEquivalent(strippedModel, derived)) {
     return { answerText: modelAnswer, derived, conflict: false, source: "model" };
   }
 
-  // 覆盖时保留模型答案的 $ 定界符：解析正文里的表达式是裸的，
-  // 若模型原本用 $...$ 包裹，直接替换会让前端 KaTeX 不再渲染。
-  const corrected = modelAnswer.includes("$") ? `$${derived}$` : derived;
+  const modelIntervals = intervals(modelAnswer);
+  const isIntervalCase = modelIntervals.length > 0 && intervals(derived).length > 0;
+  const isNumericCase = isPlainNumber(modelAnswer) && /^-?\d+(?:\.\d+)?$/.test(derived);
+  // 只有两类高置信情形才覆盖；其余（选择题/文字/混合）保留模型答案，仅上报冲突
+  if (!isIntervalCase && !isNumericCase) {
+    return {
+      answerText: modelAnswer, derived, conflict: true, source: "model",
+      originalAnswerText: derived,
+    };
+  }
 
+  // 覆盖时保留模型答案的 $ 定界符，避免前端 KaTeX 不再渲染
+  const corrected = modelAnswer.includes("$") ? `$${derived}$` : derived;
   return {
     answerText: corrected,
     derived,

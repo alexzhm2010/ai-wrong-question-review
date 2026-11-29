@@ -45,6 +45,12 @@ export interface ReanswerQuestionResult {
     usedMode?: "deep" | "fast";
     /** true 表示深度思考超预算，已自动改用快速模式 */
     degraded?: boolean;
+    /** 答案来源：analysis=已被解析结论高置信校正；model=采用 AI 提交的答案 */
+    answerSource?: "analysis" | "model";
+    /** 参考答案与解析结论是否曾冲突（无论是否已校正） */
+    answerConflict?: boolean;
+    /** 被覆盖前的 AI 原始答案，供提示用户核对 */
+    originalAnswerText?: string;
 }
 
 /** GeoGebra 作图分析结果。 */
