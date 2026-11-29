@@ -8,6 +8,7 @@ import { describe, it, expect } from "vitest";
 import {
     bandOf,
     isArchived,
+    toggleArchiveLevel,
     knowledgeNames,
     summarizeMastery,
     tagMastery,
@@ -40,6 +41,28 @@ describe("isArchived", () => {
         expect(isArchived({ masteryLevel: 3 })).toBe(true);
         expect(isArchived({ masteryLevel: 2 })).toBe(false);
         expect(isArchived({})).toBe(false);
+    });
+});
+
+describe("toggleArchiveLevel - 完全掌握按钮", () => {
+    it("未归档点「完全掌握」写入归档值 3，而不是旧的假掌握值 1", () => {
+        expect(toggleArchiveLevel({ masteryLevel: 0 })).toBe(3);
+        // 旧的 level=1 假掌握也必须能一键升级为真归档
+        expect(toggleArchiveLevel({ masteryLevel: 1 })).toBe(3);
+        expect(toggleArchiveLevel({ masteryLevel: 2 })).toBe(3);
+        expect(toggleArchiveLevel({})).toBe(3);
+    });
+
+    it("已归档再点一次恢复为 0，可重新进入复习", () => {
+        expect(toggleArchiveLevel({ masteryLevel: 3 })).toBe(0);
+        expect(toggleArchiveLevel({ masteryLevel: 4 })).toBe(0);
+    });
+
+    it("写入归档值后 isArchived 立刻为真（不再出现在复习卷）", () => {
+        const before = { masteryLevel: 0 };
+        const after = { masteryLevel: toggleArchiveLevel(before) };
+        expect(isArchived(before)).toBe(false);
+        expect(isArchived(after)).toBe(true);
     });
 });
 

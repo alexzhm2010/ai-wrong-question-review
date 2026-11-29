@@ -51,6 +51,16 @@ export function isArchived(item: MasteryLike): boolean {
     return Number(item.masteryLevel || 0) >= ARCHIVED_LEVEL;
 }
 
+/**
+ * 「完全掌握」按钮点击后要写入的 masteryLevel。
+ * 未归档 → 写入 ARCHIVED_LEVEL(3)，与批改页 verdict=mastered 完全一致，题目真正不再进复习；
+ * 已归档 → 写回 0，恢复进入复习。
+ * 旧的详情页按钮写 level=1 只是筛选标记、达不到归档阈值，属于假掌握，已废弃。
+ */
+export function toggleArchiveLevel(item: MasteryLike): number {
+    return isArchived(item) ? 0 : ARCHIVED_LEVEL;
+}
+
 export function bandOf(item: MasteryLike): MasteryBand {
     const streak = Number(item.correctStreak || 0);
     const attempts = Number(item.wrongCount || 0) + Number(item.correctCount || 0);

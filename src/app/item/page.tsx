@@ -32,6 +32,7 @@ import { ImageEditor } from "@/components/image-editor";
 import { dropImages, imageSrc, putImage } from "@/lib/storage";
 import { hardNavigate, PAPERS_HOME } from "@/lib/navigation";
 import { isPaperBackPath } from "@/lib/paper-archive";
+import { isArchived, toggleArchiveLevel } from "@/lib/mastery";
 
 interface KnowledgeTag {
     id: string;
@@ -203,13 +204,20 @@ export default function ErrorDetailPage() {
     const toggleMastery = async () => {
         if (!item) return;
 
-        const newLevel = item.masteryLevel > 0 ? 0 : 1;
+        // 「完全掌握」= 真正归档（masteryLevel=3，与批改页一致），之后不再进复习卷；
+        // 已归档的点一下则恢复。旧的 level=1 假掌握已废弃。
+        const wasArchived = isArchived(item);
+        const newLevel = toggleArchiveLevel(item);
 
         try {
             await apiClient.patch(`/api/error-items/${item.id}/mastery`, { masteryLevel: newLevel });
             setItem({ ...item, masteryLevel: newLevel });
             patchListSnapshots(item.id, { masteryLevel: newLevel });
-            toast.info(newLevel > 0 ? (t.common?.messages?.markMastered || 'Marked as mastered') : (t.common?.messages?.unmarkMastered || 'Unmarked'));
+            toast.info(
+                newLevel > 0
+                    ? (t.common?.messages?.markMastered || '已完全掌握，之后不再出现在复习卷')
+                    : (t.common?.messages?.unmarkMastered || '已恢复，会重新出现在复习卷'),
+            );
         } catch (error) {
             console.error(error);
             toast.error(t.common?.messages?.updateFailed || 'Update failed');
@@ -657,21 +665,13 @@ export default function ErrorDetailPage() {
                         </Link>
                         <Button
                             size="sm"
-                            variant={item.masteryLevel > 0 ? "default" : "default"}
-                            className={item.masteryLevel > 0 ? "bg-green-600 hover:bg-green-700 text-white" : ""}
+                            variant="default"
+                            className={isArchived(item) ? "bg-violet-600 hover:bg-violet-700 text-white" : "bg-violet-100 hover:bg-violet-200 text-violet-700 border border-violet-300"}
                             onClick={toggleMastery}
+                            title="完全掌握：等同答对并手动归档，之后不再出现在任何复习卷；再次点击可恢复"
                         >
-                            {item.masteryLevel > 0 ? (
-                                <>
-                                    <CheckCircle className="mr-2 h-4 w-4" />
-                                    {t.detail.mastered}
-                                </>
-                            ) : (
-                                <>
-                                    <XCircle className="mr-2 h-4 w-4" />
-                                    {t.detail.markMastered}
-                                </>
-                            )}
+                            <CheckCircle className="mr-2 h-4 w-4" />
+                            {isArchived(item) ? t.detail.mastered : t.detail.markMastered}
                         </Button>
                         <Button
                             variant="ghost"
