@@ -53,9 +53,11 @@ describe("ai-proxy practice_generate - 入参与超时护栏", () => {
         expect(edge).toContain('return json({ error: "PRACTICE_NO_QUESTION"');
     });
 
-    it("传 reasoningMode 与整体超时，避免深度模式拖到平台超时", () => {
+    it("轻量任务强制 fast 模式，不跟随全局深度思考（否则 120s 内出不完 → 请求超时）", () => {
         const block = edge.slice(edge.indexOf('if (action === "practice_generate")'), edge.indexOf("// ---------------------------------------------------------------- 旧题补生成精讲"));
-        expect(block).toContain("reasoningMode,");
+        expect(block).toContain('reasoningMode: "fast"');
+        // 回归：不能再用全局 reasoningMode 变量（线上配置为 deep，会让豆包长链思考直到撞护栏）
+        expect(block).not.toContain("reasoningMode,\n");
         expect(block).toContain("overallTimeoutMs: 120_000");
     });
 

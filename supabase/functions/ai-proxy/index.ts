@@ -807,13 +807,15 @@ ${focusList}
         language, payload.originalQuestion || "", payload.knowledgePoints || [],
         payload.difficulty || "medium", options, payload.gradeSemester ?? null,
       );
-      // 与 analyze 同样加超时护栏：非流式也要有整体截止，避免深度模式把请求拖到平台 150s 被杀。
-      // 生成变式题是轻量任务，紧跟前端 180s 之前收尾。
+      // 生成同类变式题是轻量改写任务，不能跟随全局「深度思考」：
+      // 豆包 lite 在 deep 模式下会先长链思考，120s 内出不完正文 → 撞护栏 → 前端「请求超时」。
+      // 与 grade_scan / geogebra 等轻量 action 一致，强制 fast（关闭 thinking），
+      // 通常十几秒即可返回；保留超时护栏只是兜底网络异常。
       const text = await chat({
         systemPrompt: p,
         userText: "生成同类题",
         stream: false,
-        reasoningMode,
+        reasoningMode: "fast",
         overallTimeoutMs: 120_000,
       });
       try {
