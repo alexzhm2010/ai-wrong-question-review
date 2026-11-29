@@ -73,20 +73,30 @@ function PracticeContent() {
             setQuestion(data);
         } catch (error: any) {
             console.error(error);
-            const msg = error.data?.message || "";
+            // ai-proxy 出错时返回 { error: "错误码" }，超时/桥接错误才用 { message }。
+            // 两种字段都要读，否则真实原因被吞、永远只显示「生成失败，请重试」。
+            const raw = error?.data;
+            const msg = [raw?.error, raw?.message, typeof raw === "string" ? raw : ""]
+                .filter(Boolean).join(" ");
 
             let errorMessage = t.practice.errors?.default || "Failed to generate";
 
-            if (msg.includes('AI_CONNECTION_FAILED')) {
+            if (msg.includes('AI_CONNECTION_FAILED') || msg.includes('AI_CONNECTION')) {
                 errorMessage = t.errors?.aiConnectionFailed || errorMessage;
             } else if (msg.includes('AI_QUOTA_BLOCKED')) {
                 errorMessage = t.errors?.AI_QUOTA_BLOCKED || errorMessage;
-            } else if (msg.includes('AI_RESPONSE_ERROR')) {
+            } else if (msg.includes('AI_RESPONSE_ERROR') || msg.includes('Missing critical XML tags')) {
                 errorMessage = t.errors?.aiResponseError || errorMessage;
-            } else if (msg.includes('AI_AUTH_ERROR')) {
+            } else if (msg.includes('AI_AUTH_ERROR') || msg.includes('AI_NOT_CONFIGURED')) {
                 errorMessage = t.errors?.aiAuth || errorMessage;
+            } else if (msg.includes('AI_TIMEOUT') || msg.includes('STREAM_TIMEOUT') || msg.includes('FIRST_TOKEN_TIMEOUT') || msg.includes('Request Timeout')) {
+                errorMessage = t.errors?.AI_TIMEOUT_ERROR || errorMessage;
             } else if (msg.includes('AI_UNKNOWN_ERROR')) {
                 errorMessage = t.errors?.AI_UNKNOWN_ERROR || errorMessage;
+            } else if (msg) {
+                // 其余具体错误码（如 PRACTICE_NO_QUESTION / AI_HTTP_5xx）至少给出可读提示，
+                // 而不是无条件吞成一句「生成失败，请重试」。
+                errorMessage = `${t.practice.errors?.default || "Failed to generate"} ${msg.slice(0, 120)}`;
             }
 
             setError(errorMessage);

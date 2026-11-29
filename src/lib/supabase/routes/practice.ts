@@ -85,7 +85,29 @@ async function handlePractice(ctx: RouteContext): Promise<Response | null> {
     return json(created?.[0] || row, 201);
   }
   if (sub === "generate") {
-    return aiEdge("practice_generate", ctx.body, ctx.signal);
+    // 前端只带 errorItemId，而 ai-proxy 的 practice_generate 要的是原题正文/知识点/年级。
+    // 在这里按 id 查库补全，避免让浏览器把整段题干原样传来（也更安全：以库里的为准）。
+    const body = { ...(ctx.body || {}) };
+    const errorItemId = String(body.errorItemId || "").trim();
+    if (errorItemId && !body.originalQuestion) {
+      const rows = await restJson<any[]>(
+        `/ErrorItem?select=questionText,ocrText,knowledgePoints,gradeSemester&id=eq.${encodeURIComponent(errorItemId)}`,
+      ).catch(() => []);
+      const item = rows?.[0];
+      if (item) {
+        body.originalQuestion = String(item.questionText || item.ocrText || "").slice(0, 4000);
+        body.gradeSemester = body.gradeSemester || item.gradeSemester || null;
+        // knowledgePoints 在库里是 JSON 数组字符串，转成数组给提示词用
+        let kp: any = item.knowledgePoints;
+        if (typeof kp === "string") {
+          try { kp = JSON.parse(kp); } catch { kp = []; }
+        }
+        if (Array.isArray(kp) && !Array.isArray(body.knowledgePoints)) {
+          body.knowledgePoints = kp.map((x: any) => String(typeof x === "string" ? x : x?.name || "")).filter(Boolean).slice(0, 8);
+        }
+      }
+    }
+    return aiEdge("practice_generate", body, ctx.signal);
   }
   return null;
 }

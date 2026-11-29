@@ -799,12 +799,28 @@ ${focusList}
       return json({ commands: text, result: text });
     }
     if (action === "practice_generate") {
+      // 没有原题就不该硬调 AI：要么让客户端补 errorItemId，要么直接给出可读错误。
+      if (!String(payload.originalQuestion || "").trim()) {
+        return json({ error: "PRACTICE_NO_QUESTION", message: "缺少原题内容，无法生成同类题" }, 400);
+      }
       const p = generateSimilarQuestionPrompt(
         language, payload.originalQuestion || "", payload.knowledgePoints || [],
         payload.difficulty || "medium", options, payload.gradeSemester ?? null,
       );
-      const text = await chat({ systemPrompt: p, userText: "生成同类题", stream: false });
-      return json(parseResponse(text));
+      // 与 analyze 同样加超时护栏：非流式也要有整体截止，避免深度模式把请求拖到平台 150s 被杀。
+      // 生成变式题是轻量任务，紧跟前端 180s 之前收尾。
+      const text = await chat({
+        systemPrompt: p,
+        userText: "生成同类题",
+        stream: false,
+        reasoningMode,
+        overallTimeoutMs: 120_000,
+      });
+      try {
+        return json(parseResponse(text));
+      } catch {
+        return json({ error: "AI_RESPONSE_ERROR", message: "AI 返回格式异常，请重试" }, 502);
+      }
     }
     // ---------------------------------------------------------------- 旧题补生成精讲
     // 只产出 <knowledge_detail>，不重写题干/答案/解析；给定它们只为让讲解贴合本题。

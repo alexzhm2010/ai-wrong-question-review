@@ -21,7 +21,9 @@ import { apiClient } from "@/lib/api-client";
 import { UserProfile, Notebook } from "@/types/api";
 import { inferSubjectFromName } from "@/lib/knowledge-tags";
 import { getMistakeStatusLabel, normalizeMistakeStatusForSave } from "@/lib/mistake-status";
-import { sanitizeMistakeText } from "@/lib/ai/response-guard";
+import { reconcileMistakeFields, sanitizeMistakeText } from "@/lib/ai/response-guard";
+import { buildReanswerRequestBody } from "@/lib/reanswer-request";
+import type { ReanswerQuestionResult } from "@/lib/ai/types";
 import { NotebookSelector } from "@/components/notebook-selector";
 import { GeogebraDemo } from "@/components/geogebra-demo";
 import { GeogebraEntry } from "@/components/geogebra-entry";
@@ -390,6 +392,8 @@ export default function ErrorDetailPage() {
     const [detailInput, setDetailInput] = useState("");
     /** 正在为旧题单独生成精讲 */
     const [generatingDetail, setGeneratingDetail] = useState(false);
+    /** 正在重新解题（AI 重算答案/解析/精讲） */
+    const [reanswering, setReanswering] = useState(false);
 
     const [isEditingMistake, setIsEditingMistake] = useState(false);
     const [wrongAnswerInput, setWrongAnswerInput] = useState("");
@@ -552,6 +556,73 @@ export default function ErrorDetailPage() {
         }
     };
 
+    /**
+     * 重新解题：复用上传校对页的 /api/reanswer，让 AI 依据当前题干重算
+     * 答案 / 解析 / 精讲 / 知识点 / 错因。覆盖前确认，避免丢掉人工修改。
+     */
+    const handleReanswer = async () => {
+        if (!item || reanswering) return;
+        if (!window.confirm("重新解题会用 AI 重算并覆盖当前的答案、解析、精讲与知识点（原图不变），确定继续吗？")) return;
+
+        setReanswering(true);
+        try {
+            const requestBody = buildReanswerRequestBody({
+                questionText: item.questionText,
+                language,
+                subject: item.subject?.name || "",
+                // 详情页已有题干文本；原图是 base64，体积大且 reanswer 以文本为准，这里不重复上传
+                gradeSemester: item.gradeSemester || undefined,
+                reasoningMode: "deep",
+            });
+            const result = await apiClient.post<ReanswerQuestionResult>("/api/reanswer", requestBody, { timeout: 180000 });
+            const mistake = reconcileMistakeFields({
+                answerText: result.answerText,
+                wrongAnswerText: result.wrongAnswerText,
+                mistakeAnalysis: result.mistakeAnalysis,
+                mistakeStatus: result.mistakeStatus,
+            });
+            const next: ErrorItemDetail = {
+                ...item,
+                answerText: result.answerText,
+                analysis: result.analysis,
+                knowledgeDetail: result.knowledgeDetail ?? item.knowledgeDetail ?? "",
+                knowledgePoints: JSON.stringify(result.knowledgePoints || []),
+                wrongAnswerText: mistake.wrongAnswerText,
+                mistakeAnalysis: mistake.mistakeAnalysis,
+                mistakeStatus: mistake.mistakeStatus,
+            };
+            setItem(next);
+            patchListSnapshots(item.id, {
+                knowledgePoints: next.knowledgePoints,
+                mistakeStatus: next.mistakeStatus,
+                wrongCount: item.wrongCount,
+                correctCount: item.correctCount,
+                correctStreak: item.correctStreak,
+            });
+            toast.success(result.degraded
+                ? "深度思考超时，已改用快速模式重新解题，请核对解析"
+                : t.editor?.reanswerSuccess || "✅ 答案和解析已更新");
+        } catch (error: any) {
+            console.error("Reanswer failed:", error);
+            const msg = String(error?.data?.message || error?.message || "");
+            if (msg.includes("AI_QUOTA_BLOCKED")) {
+                toast.error("AI 服务已暂停：免费额度已到期且无可用付费余额，请前往设置处理");
+            } else if (msg.includes("AI_TIMEOUT_ERROR") || msg.includes("STREAM_TIMEOUT") || msg.includes("Request Timeout")) {
+                toast.error("重新解题超时，请稍后重试");
+            } else if (msg.includes("AI_AUTH_ERROR") || msg.includes("AI_NOT_CONFIGURED")) {
+                toast.error("AI 认证失败，请检查设置");
+            } else if (msg.includes("AI_CONNECTION")) {
+                toast.error("AI 连接失败，请检查网络");
+            } else if (msg.includes("AI_RESPONSE_ERROR")) {
+                toast.error("AI 返回格式异常，请重试");
+            } else {
+                toast.error("重新解题失败，请稍后重试");
+            }
+        } finally {
+            setReanswering(false);
+        }
+    };
+
     // --- Mistake Analysis Handlers ---
     const startEditingMistake = () => {
         if (item) {
@@ -691,6 +762,16 @@ export default function ErrorDetailPage() {
                                 {t.detail.practice}
                             </Button>
                         </Link>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleReanswer}
+                            disabled={reanswering}
+                            title="让 AI 依据当前题干重新生成答案、解析与精讲（原图不变）"
+                        >
+                            <RefreshCw className={`mr-2 h-4 w-4 ${reanswering ? "animate-spin" : ""}`} />
+                            {reanswering ? "解题中…" : (t.editor?.reanswer || "重新解题")}
+                        </Button>
                         <Button
                             size="sm"
                             variant="default"
