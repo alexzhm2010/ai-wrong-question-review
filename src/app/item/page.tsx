@@ -591,6 +591,20 @@ export default function ErrorDetailPage() {
                 mistakeAnalysis: mistake.mistakeAnalysis,
                 mistakeStatus: mistake.mistakeStatus,
             };
+
+            // 关键：真正写库。校对页的 reanswer 是「上传流程」（题目尚未入库，结果随 finalize 一起存）；
+            // 详情页的题目已入库，必须显式 PATCH，否则只改了本地 state，退出重进又读回旧答案。
+            // knowledgePoints 列是 text，库里存 JSON 字符串，这里按同格式写。
+            await apiClient.put(`/api/error-items/${item.id}`, {
+                answerText: next.answerText,
+                analysis: next.analysis,
+                knowledgeDetail: next.knowledgeDetail,
+                knowledgePoints: next.knowledgePoints,
+                wrongAnswerText: next.wrongAnswerText,
+                mistakeAnalysis: next.mistakeAnalysis,
+                mistakeStatus: next.mistakeStatus,
+            });
+
             setItem(next);
             patchListSnapshots(item.id, {
                 knowledgePoints: next.knowledgePoints,

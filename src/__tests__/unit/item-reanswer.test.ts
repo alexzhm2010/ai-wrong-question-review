@@ -36,6 +36,22 @@ describe("详情页重新解题 - 依赖与调用", () => {
         expect(page).toContain("原图不变");
     });
 
+    it("重解结果真正写库（PATCH），否则退出重进丢失（回归）", () => {
+        expect(page).toContain('await apiClient.put(`/api/error-items/${item.id}`, {');
+        // 六个字段都要持久化，且 knowledgePoints 按库里的 JSON 字符串格式写
+        expect(page).toContain("answerText: next.answerText");
+        expect(page).toContain("analysis: next.analysis");
+        expect(page).toContain("knowledgeDetail: next.knowledgeDetail");
+        expect(page).toContain("knowledgePoints: next.knowledgePoints");
+        expect(page).toContain("wrongAnswerText: next.wrongAnswerText");
+        expect(page).toContain("mistakeAnalysis: next.mistakeAnalysis");
+        expect(page).toContain("mistakeStatus: next.mistakeStatus");
+        // 写库在 setItem 之前，保证失败不会误报成功
+        expect(page.indexOf("await apiClient.put(`/api/error-items/${item.id}`")).toBeLessThan(
+            page.indexOf("setItem(next)")
+        );
+    });
+
     it("成功/失败更新本地状态与列表缓存", () => {
         expect(page).toContain("setItem(next)");
         expect(page).toContain("patchListSnapshots(item.id, {");
@@ -67,5 +83,13 @@ describe("详情页重新解题 - 按钮位置", () => {
     it("解题中禁用并显示 spinner", () => {
         expect(page).toContain("disabled={reanswering}");
         expect(page).toContain('reanswering ? "解题中…"');
+    });
+
+    it("按钮文案简洁无括号备注（中英文）", () => {
+        const zh = read("src/lib/translations.ts");
+        expect(zh).toContain('reanswer: "重新解题"');
+        expect(zh).not.toContain('reanswer: "重新解题（根据校正后的题目）"');
+        expect(zh).toContain('reanswer: "Re-solve"');
+        expect(zh).not.toContain('reanswer: "Reanswer (based on corrected question)"');
     });
 });
