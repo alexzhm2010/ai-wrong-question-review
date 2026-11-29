@@ -13,8 +13,19 @@ describe("完全掌握按钮 - 前端", () => {
     it("批改页定义 mastered 判定与独立按钮文案", () => {
         const mark = read("app/mark/page.tsx");
         expect(mark).toContain('type Verdict = "correct" | "wrong" | "blank" | "mastered"');
-        expect(mark).toContain("完全掌握（不再出现）");
+        expect(mark).toContain('label: "✓ 完全掌握"');
+        expect(mark).not.toContain("完全掌握（不再出现）");
         expect(mark).toContain('onClick={() => pick(it.errorItemId, MASTERED.key)}');
+    });
+
+    it("批改页四个判定按钮同一行（grid-cols-4）", () => {
+        const mark = read("app/mark/page.tsx");
+        // 完全掌握与其他三个按钮同处一个 grid-cols-4 容器，不再是独占一行的 w-full + grid-cols-3
+        expect(mark).toContain('<div className="grid grid-cols-4 gap-2">');
+        expect(mark).not.toContain('<div className="space-y-2">');
+        expect(mark).not.toContain('<div className="grid grid-cols-3 gap-2">');
+        // 完全掌握按钮不再使用 w-full
+        expect(mark).not.toContain("w-full rounded-lg border py-2 text-sm font-semibold");
     });
 
     it("预填支持 mastered，保证重新打开时回显完全掌握", () => {

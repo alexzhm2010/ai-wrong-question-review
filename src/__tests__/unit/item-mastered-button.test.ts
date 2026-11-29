@@ -1,5 +1,5 @@
 /**
- * 题目详情页「完全掌握（不再出现）」按钮契约测试。
+ * 题目详情页「完全掌握」按钮契约测试。
  * 回归背景：此按钮旧实现写 masteryLevel=1（假掌握，达不到归档阈值 3），
  * 点了之后按钮变绿但题目照样进复习卷，且与批改页「完全掌握」语义冲突。
  */
@@ -30,8 +30,9 @@ describe("详情页完全掌握按钮 - 真归档契约", () => {
 describe("详情页完全掌握按钮 - 文案与批改页统一", () => {
     const zh = read("src/lib/translations.ts");
 
-    it("中文按钮文案为「完全掌握（不再出现）」", () => {
-        expect(zh).toContain('markMastered: "完全掌握（不再出现）"');
+    it("中文按钮文案为「完全掌握」（无括号补充说明）", () => {
+        expect(zh).toContain('markMastered: "完全掌握"');
         expect(zh).toContain('mastered: "已完全掌握"');
+        expect(zh).not.toContain('markMastered: "完全掌握（不再出现）"');
     });
 });

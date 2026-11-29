@@ -32,7 +32,7 @@ const VERDICTS: { key: Verdict; label: string; active: string }[] = [
 /** 完全掌握：等同于「对」，但会手动归档该题，之后不再出现在任何复习卷 */
 const MASTERED: { key: Verdict; label: string; active: string } = {
     key: "mastered",
-    label: "✓ 完全掌握（不再出现）",
+    label: "✓ 完全掌握",
     active: "bg-violet-600 border-violet-600 text-white",
 };
 
@@ -245,14 +245,14 @@ function MarkContent() {
                                 />
                             </div>
                             {/* 批改页专属判定按钮（已批改卷禁用）。
-                                「完全掌握」在最前：等同答对，但会手动归档，之后不再出现在复习卷 */}
-                            <div className="space-y-2">
+                                「完全掌握」与对/错/未做同一行：等同答对，但会手动归档，之后不再出现在复习卷 */}
+                            <div className="grid grid-cols-4 gap-2">
                                 <button
                                     type="button"
                                     disabled={locked}
                                     onClick={() => pick(it.errorItemId, MASTERED.key)}
                                     title="等同答对，并把这道题标记为已完全掌握、手动归档，之后不再出现在任何复习卷"
-                                    className={`w-full rounded-lg border py-2 text-sm font-semibold transition-colors ${
+                                    className={`rounded-lg border py-2 text-sm font-semibold transition-colors ${
                                         chosen === MASTERED.key
                                             ? MASTERED.active
                                             : "border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100"
@@ -260,23 +260,21 @@ function MarkContent() {
                                 >
                                     {MASTERED.label}
                                 </button>
-                                <div className="grid grid-cols-3 gap-2">
-                                    {VERDICTS.map((v) => (
-                                        <button
-                                            key={v.key}
-                                            type="button"
-                                            disabled={locked}
-                                            onClick={() => pick(it.errorItemId, v.key)}
-                                            className={`rounded-lg border py-2 text-sm font-semibold transition-colors ${
-                                                chosen === v.key
-                                                    ? v.active
-                                                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                                            } ${locked ? "cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent" : ""}`}
-                                        >
-                                            {v.label}
-                                        </button>
-                                    ))}
-                                </div>
+                                {VERDICTS.map((v) => (
+                                    <button
+                                        key={v.key}
+                                        type="button"
+                                        disabled={locked}
+                                        onClick={() => pick(it.errorItemId, v.key)}
+                                        className={`rounded-lg border py-2 text-sm font-semibold transition-colors ${
+                                            chosen === v.key
+                                                ? v.active
+                                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                        } ${locked ? "cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent" : ""}`}
+                                    >
+                                        {v.label}
+                                    </button>
+                                ))}
                             </div>
                         </PaperQuestionCard>
                     );
