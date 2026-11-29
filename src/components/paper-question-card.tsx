@@ -25,6 +25,8 @@ export type PaperQuestionItem = {
     imageUrl: string;
     questionText: string;
     verdict: string | null;
+    /** 认可度评分 0~5，paper_read 带出；旧卷/未打为 0 */
+    rating?: number;
 };
 
 export const VERDICT_LABEL: Record<string, string> = {

@@ -61,6 +61,8 @@ export interface ErrorItem {
     knowledgePoints?: string | null;
     /** 必备知识点精讲：AI 生成、可人工编辑的详细讲解，旧题可为 null */
     knowledgeDetail?: string | null;
+    /** 认可度 / 题目价值质量评分：0=未打，1~5 星；纯标识字段 */
+    rating?: number;
 
     source?: string | null;
     errorType?: string | null;

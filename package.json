@@ -1,6 +1,6 @@
 {
   "name": "ai-wrong-question-review",
-  "version": "1.29.2",
+  "version": "1.30.0",
   "private": true,
   "scripts": {
     "dev": "next dev -H 0.0.0.0",

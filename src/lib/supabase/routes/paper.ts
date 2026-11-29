@@ -87,10 +87,17 @@ async function handleSubmit(ctx: RouteContext): Promise<Response | null> {
     if (!code) return apiError(400, "缺少试卷编号");
 
     const raw = Array.isArray(ctx.body?.results) ? ctx.body.results : [];
-    const results = raw.slice(0, 200).map((r: any) => ({
-        errorItemId: String(r?.errorItemId || ""),
-        verdict: ["correct", "wrong", "blank", "mastered"].includes(r?.verdict) ? r.verdict : "wrong",
-    })).filter((r: any) => r.errorItemId);
+    const results = raw.slice(0, 200).map((r: any) => {
+        // 认可度评分：0~5 的整数，纯标识字段；非法值归一为 0（= 未打，后端保持原值）。
+        // 不参与计分/掌握度，只由 paper_submit 独立写入 ErrorItem.rating。
+        const ratingNum = Number(r?.rating);
+        const rating = Number.isInteger(ratingNum) && ratingNum >= 0 && ratingNum <= 5 ? ratingNum : 0;
+        return {
+            errorItemId: String(r?.errorItemId || ""),
+            verdict: ["correct", "wrong", "blank", "mastered"].includes(r?.verdict) ? r.verdict : "wrong",
+            rating,
+        };
+    }).filter((r: any) => r.errorItemId);
     if (!results.length) return apiError(400, "没有提交任何结果");
 
     try {

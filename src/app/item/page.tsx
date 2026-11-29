@@ -33,6 +33,7 @@ import { dropImages, imageSrc, putImage } from "@/lib/storage";
 import { hardNavigate, PAPERS_HOME } from "@/lib/navigation";
 import { isPaperBackPath } from "@/lib/paper-archive";
 import { isArchived, toggleArchiveLevel } from "@/lib/mastery";
+import { RatingStars } from "@/components/rating-stars";
 
 interface KnowledgeTag {
     id: string;
@@ -52,6 +53,8 @@ interface ErrorItemDetail {
     knowledgePoints: string; // 保留兼容旧数据
     tags: KnowledgeTag[]; // 新的标签关联
     masteryLevel: number;
+    /** 认可度评分 0~5，纯标识字段 */
+    rating?: number;
     originalImageUrl: string;
     referenceImageUrl?: string | null;
     wrongAnswerImageUrl?: string | null;
@@ -134,6 +137,7 @@ export default function ErrorDetailPage() {
                 knowledgePoints: data.knowledgePoints,
                 tags: data.tags,
                 masteryLevel: data.masteryLevel,
+                rating: data.rating,
                 wrongCount: data.wrongCount,
                 correctCount: data.correctCount,
                 correctStreak: data.correctStreak,
@@ -220,6 +224,22 @@ export default function ErrorDetailPage() {
             );
         } catch (error) {
             console.error(error);
+            toast.error(t.common?.messages?.updateFailed || 'Update failed');
+        }
+    };
+
+    /** 认可度评分：即时 PATCH，乐观更新本地状态与列表缓存；失败回滚。 */
+    const handleRatingChange = async (rating: number) => {
+        if (!item) return;
+        const prev = item.rating || 0;
+        setItem({ ...item, rating });
+        patchListSnapshots(item.id, { rating });
+        try {
+            await apiClient.patch(`/api/error-items/${item.id}/rating`, { rating });
+        } catch (error) {
+            console.error(error);
+            setItem({ ...item, rating: prev });
+            patchListSnapshots(item.id, { rating: prev });
             toast.error(t.common?.messages?.updateFailed || 'Update failed');
         }
     };
@@ -656,7 +676,15 @@ export default function ErrorDetailPage() {
                         <h1 className="text-2xl font-bold">{fromPaper ? "题目解析" : t.detail.title}</h1>
                     </div>
 
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {/* 认可度评分放在「举一反三」左侧；纯标识，点星即时保存 */}
+                        <div className="flex items-center gap-1.5 rounded-lg border bg-amber-50/50 px-2 py-1">
+                            <RatingStars
+                                value={item.rating || 0}
+                                onChange={handleRatingChange}
+                                size={18}
+                            />
+                        </div>
                         <Link href={`/practice?id=${item.id}`}>
                             <Button variant="outline" size="sm">
                                 <RefreshCw className="mr-2 h-4 w-4" />

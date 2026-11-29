@@ -13,6 +13,8 @@ import { withInheritedGrade } from "./grade";
 const LIST_FIELDS = [
   "id", "userId", "subjectId", "questionText", "ocrText", "mistakeStatus",
   "knowledgePoints", "source", "errorType", "userNotes", "masteryLevel",
+  // 认可度评分：列表卡片/缓存同步要用，解析页打星后返回列表要显示新值
+  "rating",
   "gradeSemester", "paperLevel", "createdAt", "updatedAt",
   // 题号与对错计数：选题区、打印页、批改页都要用
   "shortCode", "wrongCount", "correctCount", "correctStreak", "lastResult", "lastAttemptAt",
@@ -476,6 +478,19 @@ export async function handleErrorItems(ctx: RouteContext): Promise<Response | nu
       body: JSON.stringify({ masteryLevel: ctx.body?.masteryLevel, updatedAt: nowIso() }),
     });
     return json(rows?.[0] || { id, masteryLevel: ctx.body?.masteryLevel });
+  }
+  /**
+   * 认可度评分（1~5 星，0=清除）：解析页顶部即时保存。
+   * 独立接口而非复用整条 PUT —— 评分是纯标识字段，不能让一次点星把别的可编辑字段覆盖掉。
+   */
+  if (action === "rating" && (ctx.method === "PATCH" || ctx.method === "PUT")) {
+    const n = Number(ctx.body?.rating);
+    const rating = Number.isInteger(n) && n >= 0 && n <= 5 ? n : 0;
+    const rows = await restJson<any[]>(byId("ErrorItem", id), {
+      method: "PATCH",
+      body: JSON.stringify({ rating, updatedAt: nowIso() }),
+    });
+    return json(rows?.[0] || { id, rating });
   }
   if (action === "notes" && (ctx.method === "PATCH" || ctx.method === "PUT")) {
     const notes = ctx.body?.userNotes ?? ctx.body?.notes ?? "";

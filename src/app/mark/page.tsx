@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { BackButton } from "@/components/ui/back-button";
 import { PaperQuestionCard, type PaperQuestionItem } from "@/components/paper-question-card";
+import { RatingStars } from "@/components/rating-stars";
 import { useRouter } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
 import { scoreMood } from "@/lib/paper-score";
@@ -52,6 +53,8 @@ function MarkContent() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [choices, setChoices] = useState<Record<string, Verdict>>({});
+    /** 每题认可度评分（0~5）：随整页提交；0=不打，后端保持原值 */
+    const [ratings, setRatings] = useState<Record<string, number>>({});
     const [submitting, setSubmitting] = useState(false);
     const [result, setResult] = useState<{ score: number; correctCount: number; total: number } | null>(null);
     const [submitError, setSubmitError] = useState("");
@@ -77,6 +80,12 @@ function MarkContent() {
                     }
                 }
                 setChoices(prefilled);
+                // 回显每题已有的认可度评分（已批改卷只读展示；未批改卷可在提交前修改）
+                const preRatings: Record<string, number> = {};
+                for (const it of p.items || []) {
+                    preRatings[it.errorItemId] = Number(it.rating) || 0;
+                }
+                setRatings(preRatings);
                 // 从练习试卷进来是「看哪条做错了」，不弹分数层遮挡题目；
                 // 扫码批改进来仍保留原有的已批改结果展示。
                 if (!fromPapers && p.score !== null && p.score !== undefined) {
@@ -124,6 +133,7 @@ function MarkContent() {
                     results: items.map((it) => ({
                         errorItemId: it.errorItemId,
                         verdict: choices[it.errorItemId] || "wrong",
+                        rating: ratings[it.errorItemId] || 0,
                     })),
                 },
             );
@@ -224,6 +234,16 @@ function MarkContent() {
                                 `/mark?c=${encodeURIComponent(code)}${fromPapers ? "&from=papers" : ""}`,
                             )}
                         >
+                            {/* 认可度评分：随整页提交；已批改卷只读回显。纯标识，不影响得分 */}
+                            <div className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5">
+                                <span className="text-[11px] font-medium text-slate-500">题目价值</span>
+                                <RatingStars
+                                    value={ratings[it.errorItemId] || 0}
+                                    readOnly={locked}
+                                    size={18}
+                                    onChange={(v) => setRatings((prev) => ({ ...prev, [it.errorItemId]: v }))}
+                                />
+                            </div>
                             {/* 批改页专属判定按钮（已批改卷禁用）。
                                 「完全掌握」在最前：等同答对，但会手动归档，之后不再出现在复习卷 */}
                             <div className="space-y-2">
