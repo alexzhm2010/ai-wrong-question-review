@@ -238,9 +238,11 @@ export default function MasteryPage() {
                                 <button
                                     key={t.name}
                                     type="button"
-                                    onClick={() =>
-                                        hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`)
-                                    }
+                                    onClick={() => {
+                                        const ids = t.itemIds || [];
+                                        if (ids.length && ids.length <= 120) hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
+                                        else hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
+                                    }}
                                     className="block group w-full text-left"
                                 >
                                     <div className="flex items-center justify-between text-xs mb-1">

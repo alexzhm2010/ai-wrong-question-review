@@ -151,6 +151,29 @@ describe("stats/dashboard 聚合", () => {
     // 进度只算当前已掌握 = 1/4 = 25%；「会过又忘了」退步了，不计进度
     expect(tag.progress).toBe(25);
     expect(tag.rate).toBe(25);
+    // 修复 6 vs 17：tag 携带精确题目 id，数量与 total 一致，点击直达专项卷不再靠 tag 模糊匹配
+    expect(tag.itemIds).toHaveLength(4);
+    expect(tag.itemIds).toEqual(expect.arrayContaining(["new", "weak", "steady", "done"]));
+  });
+
+  it("知识点的 itemIds 排除归档题，保证气泡显示数=点进去的题数", async () => {
+    const tags = [{ id: "t1", name: "氧化还原反应", subject: "chemistry" }];
+    feed({
+      items: [
+        { id: "a", correctStreak: 1, lastResult: "correct" },     // 活跃
+        { id: "b", wrongCount: 2, lastResult: "wrong" },          // 活跃
+        { id: "c", masteryLevel: 3, correctStreak: 1, lastResult: "correct" }, // 归档
+      ],
+      links: tags.flatMap((t) => ["a", "b", "c"].map((id) => ({ A: id, B: t.id }))),
+      tags,
+    });
+    const body = await (await run()).json();
+    const grp = body.knowledgeMap.find((g: any) => g.subject.includes("化学"));
+    const tag = grp.tags.find((t: any) => t.name === "氧化还原反应");
+    expect(tag.total).toBe(2);           // 归档题 c 不计入
+    expect(tag.itemIds).toHaveLength(2);
+    expect(tag.itemIds).toEqual(expect.arrayContaining(["a", "b"]));
+    expect(tag.itemIds).not.toContain("c");
   });
 
   it("从没做过的题按学科聚合，且只带示例 id", async () => {

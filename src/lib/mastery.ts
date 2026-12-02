@@ -135,6 +135,8 @@ export interface TagMastery {
     mastered: number;
     weak: number;
     rate: number;
+    /** 该知识点下的题目 id（未归档），用于点击直达专项卷时数量精确一致 */
+    itemIds?: string[];
 }
 
 /**
@@ -146,13 +148,14 @@ export function tagMastery(
     items: Array<MasteryLike & { tags?: Array<{ name?: string }>; knowledgePoints?: string | null }>,
     minCount = 2,
 ): TagMastery[] {
-    const acc = new Map<string, { total: number; mastered: number; weak: number }>();
+    const acc = new Map<string, { total: number; mastered: number; weak: number; itemIds: string[] }>();
     for (const item of items) {
         if (isArchived(item)) continue;
         const band = bandOf(item);
         for (const name of knowledgeNames(item)) {
-            const cur = acc.get(name) || { total: 0, mastered: 0, weak: 0 };
+            const cur = acc.get(name) || { total: 0, mastered: 0, weak: 0, itemIds: [] };
             cur.total++;
+            if ((item as any).id) cur.itemIds.push(String((item as any).id));
             if (band === "mastered") cur.mastered++;
             if (band === "weak") cur.weak++;
             acc.set(name, cur);
@@ -166,6 +169,7 @@ export function tagMastery(
             mastered: v.mastered,
             weak: v.weak,
             rate: v.total > 0 ? v.mastered / v.total : 0,
+            itemIds: v.itemIds,
         }))
         .sort((a, b) => a.rate - b.rate || b.weak - a.weak || b.total - a.total);
 }

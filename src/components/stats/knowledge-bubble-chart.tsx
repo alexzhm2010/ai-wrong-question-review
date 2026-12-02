@@ -154,7 +154,16 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
               key={t.name}
               className="cursor-pointer transition-opacity"
               style={{ opacity: hover && hover !== t.name ? 0.45 : 1 }}
-              onClick={() => hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`)}
+              onClick={() => {
+                // 优先带精确题目 id：气泡显示几道，点进去就是几道，避免 tag 模糊匹配口径不一致。
+                // id 过多时 URL 会超长，退回 tag 查询（极端大知识点，打印页已按 knowledgePoints 覆盖）
+                const ids = t.itemIds || [];
+                if (ids.length && ids.length <= 120) {
+                  hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
+                } else {
+                  hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
+                }
+              }}
               onMouseMove={(e) => { moveTip(e, t); setHover(t.name); }}
               onMouseLeave={() => { setTip(null); setHover(null); }}
             >

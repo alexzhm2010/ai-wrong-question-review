@@ -123,14 +123,17 @@ describe("knowledgeNames", () => {
 describe("tagMastery", () => {
     it("按知识点统计掌握率，并按最弱排前", () => {
         const rows = tagMastery([
-            { correctStreak: 2, tags: [{ name: "A" }] },
-            { correctStreak: 0, wrongCount: 2, tags: [{ name: "A" }] },
-            { correctStreak: 2, tags: [{ name: "B" }] },
-            { correctStreak: 2, tags: [{ name: "B" }] },
+            { id: "a1", correctStreak: 2, tags: [{ name: "A" }] },
+            { id: "a2", correctStreak: 0, wrongCount: 2, tags: [{ name: "A" }] },
+            { id: "b1", correctStreak: 2, tags: [{ name: "B" }] },
+            { id: "b2", correctStreak: 2, tags: [{ name: "B" }] },
         ]);
         expect(rows.map((r) => r.name)).toEqual(["A", "B"]);
         expect(rows[0].rate).toBe(0.5);
         expect(rows[1].rate).toBe(1);
+        // itemIds 与 total 一致，点击知识点直达专项卷数量精确
+        expect(rows[0].itemIds).toHaveLength(2);
+        expect(rows[0].itemIds).toEqual(expect.arrayContaining(["a1", "a2"]));
     });
 
     it("只出现一次的孤立知识点不进榜", () => {
@@ -140,11 +143,13 @@ describe("tagMastery", () => {
 
     it("归档题不参与统计", () => {
         const rows = tagMastery([
-            { correctStreak: 2, masteryLevel: 3, tags: [{ name: "A" }] },
-            { correctStreak: 2, tags: [{ name: "A" }] },
-            { correctStreak: 0, wrongCount: 1, tags: [{ name: "A" }] },
+            { id: "archived", correctStreak: 2, masteryLevel: 3, tags: [{ name: "A" }] },
+            { id: "live1", correctStreak: 2, tags: [{ name: "A" }] },
+            { id: "live2", correctStreak: 0, wrongCount: 1, tags: [{ name: "A" }] },
         ]);
         expect(rows[0].total).toBe(2);
         expect(rows[0].mastered).toBe(1);
+        expect(rows[0].itemIds).toHaveLength(2);
+        expect(rows[0].itemIds).not.toContain("archived");
     });
 });

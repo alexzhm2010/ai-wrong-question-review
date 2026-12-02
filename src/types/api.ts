@@ -238,6 +238,7 @@ export interface StatsDashboardData {
             name: string; subject: string; subjectLabel: string;
             total: number; newCount: number; weak: number; steady: number; mastered: number;
             progress: number; rate: number;
+            itemIds?: string[];
         }>;
         dueToday: number;
         cooldown: number;
@@ -255,6 +256,8 @@ export interface StatsDashboardData {
             name: string; total: number;
             newCount: number; weak: number; steady: number; mastered: number;
             progress: number; rate: number;
+            /** 该知识点下的题目 id（统计口径、未归档），用于点击直达专项卷时数量精确一致 */
+            itemIds?: string[];
         }>;
     }>;
     weeklyReport: {

@@ -211,14 +211,16 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
 
     // ---- 知识点聚合（地图 + 薄弱榜共用）----
     // 四档口径：new 未做 / weak 做错没答对过 / steady 会过又忘了 / mastered 答对过(熟练度≥1)
-    type Band4 = { total: number; newCount: number; weak: number; steady: number; mastered: number };
-    const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0 });
+    type Band4 = { total: number; newCount: number; weak: number; steady: number; mastered: number; itemIds: string[] };
+    const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0, itemIds: [] });
     const kpMap = new Map<string, Band4 & { name: string; subject: string }>();
     for (const i of active) {
       const band = bandOf(i as any);
       for (const k of knowledgeOf(i, nameOf(i.subjectId))) {
         const cur = kpMap.get(k.name) || { ...empty4(), name: k.name, subject: k.subject };
         cur.total++;
+        // 带上精确题目 id，供点击知识点直达专项卷（与气泡显示数量完全一致）
+        if (i.id) cur.itemIds.push(String(i.id));
         if (band === "mastered") cur.mastered++;
         else if (band === "steady") cur.steady++;
         else if (band === "weak") cur.weak++;
@@ -238,7 +240,9 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
         progress: Math.round(progressOf(t) * 1000) / 10,
       }))
       .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total);
-    const weakTags = allTags.slice(0, 10).map((t) => ({ ...t, subjectLabel: subjectLabel(t.subject) }));
+    const weakTags = allTags.slice(0, 10).map((t) => ({
+      ...t, subjectLabel: subjectLabel(t.subject), itemIds: t.itemIds,
+    }));
 
     // 知识点地图：按学科分组的树
     const mapBySubject = new Map<string, typeof allTags>();
@@ -268,6 +272,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
           tags: list.map((x) => ({
             name: x.name, total: x.total, newCount: x.newCount, weak: x.weak,
             steady: x.steady, mastered: x.mastered, progress: x.progress, rate: x.rate,
+            itemIds: x.itemIds,
           })),
         };
       })

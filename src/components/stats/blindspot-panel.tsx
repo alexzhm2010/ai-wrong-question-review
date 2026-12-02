@@ -153,7 +153,11 @@ export function BlindspotPanel({ data }: { data: Blindspot }) {
               <button
                 key={t.name}
                 type="button"
-                onClick={() => hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`)}
+                onClick={() => {
+                    const ids = t.itemIds || [];
+                    if (ids.length && ids.length <= 120) hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
+                    else hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
+                }}
                 className="group block w-full text-left"
               >
                 <div className="mb-1 flex items-center justify-between text-xs">

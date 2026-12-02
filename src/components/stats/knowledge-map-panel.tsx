@@ -134,7 +134,14 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                                             <button
                                                 key={t.name}
                                                 type="button"
-                                                onClick={() => hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`)}
+                                                onClick={() => {
+                                                    const ids = (t as any).itemIds as string[] | undefined;
+                                                    if (ids?.length && ids.length <= 120) {
+                                                        hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
+                                                    } else {
+                                                        hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
+                                                    }
+                                                }}
                                                 className="rounded-lg border bg-card px-3 py-2 text-left hover:ring-2 hover:ring-slate-900"
                                             >
                                                 <div className="flex items-center justify-between gap-2">
