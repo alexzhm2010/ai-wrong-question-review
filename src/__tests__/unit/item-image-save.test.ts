@@ -1,0 +1,41 @@
+/**
+ * 详情页编辑图片保存的失败防护契约（v1.31.5）。
+ *
+ * 回归背景：编辑整页拍照大图后保存报「保存失败」。写入层要做两件事：
+ *   1) 大图 base64 写库单独放宽超时（默认 60s 在华为 WebView 上会 abort）；
+ *   2) 失败时透出真实原因（超时/服务端/网络），而不是只弹通用文案。
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf-8");
+
+describe("详情页编辑图片保存 - 超时与错误透出", () => {
+    const page = read("src/app/item/page.tsx");
+
+    it("图片写库单独设置 180s 超时，不共享默认 60s", () => {
+        expect(page).toContain("{ timeout: 180_000 }");
+    });
+
+    it("saveOriginalImage 的 PUT 带超时参数", () => {
+        const chunk = page.slice(
+            page.indexOf("const saveOriginalImage"),
+            page.indexOf("// --- Question Handlers ---"),
+        );
+        expect(chunk).toContain("/api/error-items/${item.id}");
+        expect(chunk).toContain("timeout: 180_000");
+    });
+
+    it("catch 里按 ApiError 状态码区分超时与服务端错误", () => {
+        expect(page).toContain("import { apiClient, ApiError }");
+        expect(page).toContain("err instanceof ApiError");
+        expect(page).toContain("图片较大，保存超时");
+        expect(page).toContain("服务端错误(${err.status})");
+    });
+
+    it("仍保留编辑器打开以便重试（不在 catch 里关闭）", () => {
+        const chunk = page.slice(page.indexOf("catch (err)"), page.indexOf("} finally"));
+        expect(chunk).not.toContain("setImageEdit(null)");
+    });
+});

@@ -14,6 +14,7 @@ import {
     pickPaperColor,
     rectToPixels,
 } from "./image-editor";
+import { fitImageSize } from "./image-utils";
 
 export function createCanvas(w: number, h: number): HTMLCanvasElement {
     const c = document.createElement("canvas");
@@ -36,11 +37,22 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
     });
 }
 
-/** 把任意图源画成一张「基准画布」，超过 maxWidth 的等比缩小，控制内存 */
-export function toBaseCanvas(img: HTMLImageElement, maxWidth = 2400): HTMLCanvasElement {
-    const scale = Math.min(1, maxWidth / Math.max(1, img.naturalWidth));
-    const w = Math.max(1, Math.round(img.naturalWidth * scale));
-    const h = Math.max(1, Math.round(img.naturalHeight * scale));
+/**
+ * 把任意图源画成一张「基准画布」，控制内存。
+ *
+ * 旧实现只按宽度缩（`2400 / naturalWidth`）：竖版整页拍题图（如 2136×3034）
+ * 宽度不到 2400 就完全不缩，6.5M 像素的位图留在内存，抹几笔再 toDataURL
+ * 导出时华为 WebView 容易内存不足抛异常 → 编辑保存报「保存失败」。
+ * 这里改用与上传链路同一个 fitImageSize：最长边 + 总像素双限制。
+ */
+export function toBaseCanvas(
+    img: HTMLImageElement,
+    maxWidth = 2400,
+    maxPixels = 4_000_000,
+): HTMLCanvasElement {
+    const { width: w, height: h } = fitImageSize(
+        img.naturalWidth, img.naturalHeight, maxWidth, maxPixels,
+    );
     const c = createCanvas(w, h);
     const ctx = c.getContext("2d");
     if (!ctx) return c;
@@ -48,6 +60,11 @@ export function toBaseCanvas(img: HTMLImageElement, maxWidth = 2400): HTMLCanvas
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(img, 0, 0, w, h);
     return c;
+}
+
+/** data URL（base64）的字节数估算，用于导出体积兜底 */
+export function dataUrlBytes(dataUrl: string): number {
+    return Math.round((dataUrl.length * 3) / 4);
 }
 
 function applyErase(ctx: CanvasRenderingContext2D, op: EraseOp, W: number, H: number) {
@@ -198,18 +215,26 @@ export function samplePaperColor(
 }
 
 /**
- * 导出最终图。只编码一次，避免多轮编辑反复重压缩掉细节。
- * 宽度不超过 maxWidth，且不放大（原图更小就保持原尺寸）。
+ * 导出最终图：编码一次成型，不再多轮反复压缩掉细节。
+ *
+ * 尺寸走「最长边 + 总像素」双限制（与上传链路 fitImageSize 一致），避免
+ * 竖版整页图只按宽度缩导致高像素位图进 toDataURL。体积上再兜底：若首轮
+ * 编码超过 maxMB，逐级降质量重编码——华为 WebView 对超大 data URL 的
+ * toDataURL/fetch 都有限制，这是「编辑大图保存失败」的直接防护。
+ *
+ * 不放大：原图更小就保持原尺寸。默认参数与既有调用（4 参）向后兼容。
  */
 export function exportEdited(
     base: HTMLCanvasElement,
     ops: EditOp[],
     maxWidth = 2400,
     quality = 0.88,
+    maxPixels = 4_000_000,
+    maxMB = 2,
 ): string {
-    const targetW = Math.min(maxWidth, base.width);
-    const ratio = targetW / base.width;
-    const targetH = Math.max(1, Math.round(base.height * ratio));
+    const { width: targetW, height: targetH } = fitImageSize(
+        base.width, base.height, maxWidth, maxPixels,
+    );
     const out = createCanvas(targetW, targetH);
     const ctx = out.getContext("2d");
     if (ctx) {
@@ -221,7 +246,17 @@ export function exportEdited(
         ctx.drawImage(base, 0, 0, targetW, targetH);
         paintOps(ctx, ops, targetW, targetH);
     }
-    return out.toDataURL("image/jpeg", quality);
+
+    const maxBytes = maxMB * 1024 * 1024;
+    let currentQuality = quality;
+    let url = out.toDataURL("image/jpeg", currentQuality);
+    // 体积兜底：超限时降质量重编码（同一张 out 画布，只重编码不重绘）。
+    // 下限 0.1 与 compressImage 一致；极端复杂图即便到底仍超，也不再死循环。
+    while (dataUrlBytes(url) > maxBytes && currentQuality > 0.1) {
+        currentQuality = Math.max(0.1, Math.round((currentQuality - 0.1) * 10) / 10);
+        url = out.toDataURL("image/jpeg", currentQuality);
+    }
+    return url;
 }
 
 /** 判断当前是否还有可撤销的操作 */

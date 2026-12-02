@@ -17,7 +17,7 @@ import { ReferenceAnswer } from "@/components/reference-answer";
 import { TagInput } from "@/components/tag-input";
 import { GRADE_SEMESTER_OPTIONS, GRADE_SEMESTER_UNSET, normalizeGradeSemester } from "@/lib/grade-options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiError } from "@/lib/api-client";
 import { UserProfile, Notebook } from "@/types/api";
 import { inferSubjectFromName } from "@/lib/knowledge-tags";
 import { getMistakeStatusLabel, normalizeMistakeStatusForSave } from "@/lib/mistake-status";
@@ -400,12 +400,19 @@ export default function ErrorDetailPage() {
     const [mistakeAnalysisInput, setMistakeAnalysisInput] = useState("");
     const [mistakeStatusInput, setMistakeStatusInput] = useState("unknown");
 
-    /** 换原图：只写 originalImageUrl，题干/答案/解析一律不动 */
+    /** 换原图/编辑保存：只写 originalImageUrl，题干/答案/解析一律不动 */
     const saveOriginalImage = async (dataUrl: string) => {
         if (!item) return;
         const previous = item.originalImageUrl;
         const ref = await putImage(dataUrl, { role: "question", ownerId: item.id });
-        await apiClient.put(`/api/error-items/${item.id}`, { originalImageUrl: ref });
+        // 编辑后的大图 base64 写库比普通文本慢得多：默认 60s 超时在华为
+        // WebView 上会先把请求 abort 掉，表现为「保存失败」。这里单独放宽到
+        // 3 分钟，让大图有机会传完；内联 base64 写入本就不该共享文本超时。
+        await apiClient.put(
+            `/api/error-items/${item.id}`,
+            { originalImageUrl: ref },
+            { timeout: 180_000 },
+        );
         // 旧图换下来就没用了；inline 下是空实现，换对象存储后才真的删
         if (previous && previous !== ref) void dropImages([previous]);
         setItem({ ...item, originalImageUrl: ref });
@@ -1064,8 +1071,24 @@ export default function ErrorDetailPage() {
                         await saveOriginalImage(dataUrl);
                         setImageEdit(null);
                     } catch (err) {
-                        // 保持编辑器打开，用户可以直接重试，不用重新编辑一遍
-                        toast.error("保存失败，请重试");
+                        // 保持编辑器打开，用户可以直接重试，不用重新编辑一遍。
+                        // 透出真实原因（超时 / 网络 / 服务端错误），否则用户只能
+                        // 看到通用的「保存失败」，无法判断下一步该怎么做。
+                        let reason = "";
+                        if (err instanceof ApiError) {
+                            const dataMsg =
+                                err.data && typeof err.data === "object" && "message" in err.data
+                                    ? String((err.data as { message?: unknown }).message ?? "")
+                                    : "";
+                            if (err.status === 408 || dataMsg === "AI_TIMEOUT_ERROR") {
+                                reason = "图片较大，保存超时，请重试或减少抹除后重试";
+                            } else {
+                                reason = `服务端错误(${err.status})，请稍后重试`;
+                            }
+                        } else if (err instanceof Error && err.message) {
+                            reason = err.message;
+                        }
+                        toast.error(reason ? `保存失败：${reason}` : "保存失败，请重试");
                         console.error("[item] 保存图片失败", err);
                     } finally {
                         setSavingImage(false);
