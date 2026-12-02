@@ -78,7 +78,7 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                 <div>
                     <h2 className="text-base font-bold">知识点掌握地图</h2>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        气泡图越往右上越有优势，进步就是从左下向右上迁移 · 同数据合并一簇，点开看明细
+                        气泡图越往右上越有优势 · 按学科筛选只看本科目，同数据合并一簇点开看明细
                     </p>
                 </div>
                 <div className="flex shrink-0 rounded-lg border bg-card p-0.5">

@@ -64,9 +64,9 @@ function relax(nodes: Ball[]) {
   }
 }
 
-/** 数据完全相同的判定：四档数量一致（total/coverage/progress 均由四档派生） */
+/** 合并判定：同一学科 + 四档数量一致才合并，避免跨学科知识点混到一簇 */
 function signatureOf(t: Tag): string {
-  return [t.newCount, t.weak, t.steady, t.mastered].join("|");
+  return [t.subject, t.newCount, t.weak, t.steady, t.mastered].join("|");
 }
 
 function goToTag(t: Tag) {
@@ -80,20 +80,30 @@ function goToTag(t: Tag) {
   }
 }
 
+/** 学科筛选项：全部 + 数据里实际出现的学科 */
+const ALL = "__all__";
+
 export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowledgeMap"] }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ x: number; y: number; c: Cluster } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [selectedSubject, setSelectedSubject] = useState<string>(ALL);
 
-  const tags: Tag[] = useMemo(
-    () => data.flatMap((g) => g.tags.map((t) => ({ ...t, subject: g.subject }))),
+  // 学科清单来自全部数据（不随筛选变化），颜色映射保持稳定
+  const allSubjects = useMemo(
+    () => Array.from(new Set(data.flatMap((g) => g.tags.map(() => g.subject)))).sort(),
     [data],
   );
 
-  const { clusters, subjects, colorOf } = useMemo(() => {
-    const subjects = Array.from(new Set(tags.map((t) => t.subject))).sort();
-    const colorOf = (s: string) => PALETTE[subjects.indexOf(s) % PALETTE.length];
+  const { clusters, colorOf, shownSubjects } = useMemo(() => {
+    // 按选中学科过滤：只展示该学科下的知识点
+    const tags: Tag[] = data.flatMap((g) =>
+      (selectedSubject === ALL || g.subject === selectedSubject)
+        ? g.tags.map((t) => ({ ...t, subject: g.subject }))
+        : [],
+    );
+    const colorOf = (s: string) => PALETTE[allSubjects.indexOf(s) % PALETTE.length];
     const maxTotal = Math.max(1, ...tags.map((t) => t.total));
 
     // 横轴=练习覆盖度（做过的题/总题），纵轴=掌握率；两轴都越高越好 → 右上=优势
@@ -121,11 +131,22 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
       return { key, items, ax, ay, x: ax, y: ay, r, color: colorOf(rep.subject), coverage };
     });
 
+    // 当前展示范围内的学科（筛单个学科时图例也跟着收缩）
+    const shownSubjects = Array.from(new Set(tags.map((t) => t.subject))).sort();
+
     // 大簇先画、小簇后画，小簇在上层不易被完全盖住
     clusters.sort((a, b) => b.r - a.r);
     relax(clusters);
-    return { clusters, subjects, colorOf };
-  }, [tags]);
+    return { clusters, colorOf, shownSubjects };
+  }, [data, selectedSubject, allSubjects]);
+
+  // 切换学科时收起展开的簇与提示
+  const pickSubject = (s: string) => {
+    setSelectedSubject(s);
+    setExpanded(null);
+    setTip(null);
+    setHover(null);
+  };
 
   const xTicks = [0, 25, 50, 75, 100];
   const yTicks = [0, 25, 50, 75, 100];
@@ -153,6 +174,38 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
 
   return (
     <div className="relative space-y-3">
+      {/* 学科筛选：选中后只看该学科的知识点，避免跨学科混在一起 */}
+      {allSubjects.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 text-[11px] text-muted-foreground">学科</span>
+          <button
+            type="button"
+            onClick={() => pickSubject(ALL)}
+            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              selectedSubject === ALL
+                ? "bg-slate-900 text-white"
+                : "border bg-card text-muted-foreground hover:bg-secondary"
+            }`}
+          >
+            全部
+          </button>
+          {allSubjects.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => pickSubject(s)}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                selectedSubject === s
+                  ? "bg-slate-900 text-white"
+                  : "border bg-card text-muted-foreground hover:bg-secondary"
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: colorOf(s) }} />
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
       <div ref={wrapRef} className="relative overflow-hidden rounded-xl border bg-card">
         <svg
           viewBox={`0 0 ${W} ${H}`}
@@ -360,9 +413,9 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
         );
       })()}
 
-      {/* 学科配色图例 */}
+      {/* 学科配色图例（跟随筛选） */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-        {subjects.map((s) => (
+        {shownSubjects.map((s) => (
           <span key={s} className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: colorOf(s) }} />
             {s}
