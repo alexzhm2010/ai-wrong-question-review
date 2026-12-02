@@ -1,0 +1,155 @@
+/**
+ * 统计中心聚合接口契约测试。
+ * 核心断言：掌握口径统一 correctStreak>=2；归档题完全排除；
+ * 从没做过 = 无 lastResult；薄弱知识点只统计出现≥2次的；周报按自然周。
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  restJson: vi.fn(),
+}));
+
+vi.mock("@/lib/supabase/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/supabase/core")>();
+  return { ...actual, restJson: mocks.restJson };
+});
+
+import { STATS_DASHBOARD_HANDLERS } from "@/lib/supabase/routes/stats-dashboard";
+import type { RouteContext } from "@/lib/supabase/http";
+
+function ctx(): RouteContext {
+  return {
+    method: "GET",
+    path: "/api/stats/dashboard",
+    parts: ["stats", "dashboard"],
+    query: new URLSearchParams(),
+    body: null,
+  } as RouteContext;
+}
+
+/** 按路径前缀喂不同的表数据 */
+function feed(opts: {
+  items?: any[];
+  subjects?: any[];
+  links?: any[];
+  tags?: any[];
+  papers?: any[];
+  examItems?: any[];
+}) {
+  mocks.restJson.mockImplementation((path: string) => {
+    const p = String(path ?? "");
+    if (p.includes("/ErrorItem?")) return Promise.resolve(opts.items || []);
+    if (p.includes("/Subject?")) return Promise.resolve(opts.subjects || []);
+    if (p.includes("/_ErrorItemToKnowledgeTag")) return Promise.resolve(opts.links || []);
+    if (p.includes("/KnowledgeTag?")) return Promise.resolve(opts.tags || []);
+    if (p.includes("/ExamPaper?")) return Promise.resolve(opts.papers || []);
+    if (p.includes("/ExamPaperItem?")) return Promise.resolve(opts.examItems || []);
+    return Promise.resolve([]);
+  });
+}
+
+async function run() {
+  for (const h of STATS_DASHBOARD_HANDLERS) {
+    const res = await h(ctx());
+    if (res) return res;
+  }
+  throw new Error("no handler");
+}
+
+beforeEach(() => mocks.restJson.mockReset());
+
+describe("stats/dashboard 聚合", () => {
+  it("掌握口径用 correctStreak>=2，归档题完全排除", async () => {
+    const now = new Date().toISOString();
+    feed({
+      items: [
+        { id: "a", correctStreak: 2, wrongCount: 1, lastResult: "correct", lastAttemptAt: now }, // 掌握
+        { id: "b", correctStreak: 1, wrongCount: 1, lastResult: "correct", lastAttemptAt: now }, // 巩固中
+        { id: "c", correctStreak: 0, wrongCount: 3, lastResult: "wrong", lastAttemptAt: now },   // 待攻克
+        { id: "d", correctStreak: 0, wrongCount: 0, lastResult: null },                          // 未开始
+        { id: "e", masteryLevel: 3, correctStreak: 0, wrongCount: 5, lastResult: "wrong" },       // 归档
+      ],
+    });
+    const res = await run();
+    const body = await res.json();
+    expect(body.overview.total).toBe(5);       // 归档也算在总数
+    expect(body.overview.archived).toBe(1);
+    expect(body.overview.active).toBe(4);      // 参与统计的 4 道
+    expect(body.overview.mastered).toBe(1);    // 只有 a
+    expect(body.overview.neverDone).toBe(1);   // 只有 d
+    expect(body.overview.wrongNotFixed).toBe(2); // b、c（错≥1 且未连对2次；a 连对2次排除）
+  });
+
+  it("掌握率分母排除未开始与归档", async () => {
+    feed({
+      items: [
+        { id: "a", correctStreak: 2, lastResult: "correct" },
+        { id: "b", correctStreak: 0, wrongCount: 1, lastResult: "wrong" },
+        { id: "c", lastResult: null }, // 未开始
+      ],
+    });
+    const body = await (await run()).json();
+    // 分母 = active(3) - neverDone(1) = 2，掌握 1 → 50%
+    expect(body.overview.masteryRate).toBe(50);
+  });
+
+  it("薄弱知识点只统计出现≥2次的，且按掌握率升序", async () => {
+    const tags = [
+      { id: "t1", name: "惯性", subject: "physics" },
+      { id: "t2", name: "重力", subject: "physics" },
+    ];
+    feed({
+      items: [
+        { id: "a", correctStreak: 0, wrongCount: 1, lastResult: "wrong" },
+        { id: "b", correctStreak: 0, wrongCount: 1, lastResult: "wrong" },
+        { id: "c", correctStreak: 2, lastResult: "correct" },
+        { id: "d", knowledgePoints: JSON.stringify(["仅一次"]), lastResult: "correct" }, // 只出现1次，不统计
+      ],
+      links: [
+        { A: "a", B: "t1" }, { A: "b", B: "t1" }, // 惯性 2 道，0 掌握
+        { A: "c", B: "t2" },                        // 重力 1 道 → 被过滤
+      ],
+      tags,
+    });
+    const body = await (await run()).json();
+    const names = body.blindspot.weakTags.map((t: any) => t.name);
+    expect(names).toContain("惯性");
+    expect(names).not.toContain("重力");
+    expect(names).not.toContain("仅一次");
+  });
+
+  it("从没做过的题按学科聚合，且只带示例 id", async () => {
+    feed({
+      items: [
+        { id: "1", subjectId: "s1", lastResult: null },
+        { id: "2", subjectId: "s1", lastResult: null },
+        { id: "3", subjectId: "s2", lastResult: null },
+        { id: "4", subjectId: "s1", lastResult: "correct" },
+      ],
+      subjects: [{ id: "s1", name: "数学" }, { id: "s2", name: "物理" }],
+    });
+    const body = await (await run()).json();
+    const bySub = body.blindspot.neverDoneBySubject;
+    expect(bySub.find((x: any) => x.subjectName === "数学").count).toBe(2);
+    expect(bySub.find((x: any) => x.subjectName === "物理").count).toBe(1);
+    expect(bySub.every((x: any) => x.ids.length <= 6)).toBe(true);
+  });
+
+  it("周报字段齐全，周报自然周边界正确", async () => {
+    feed({ items: [] });
+    const body = await (await run()).json();
+    expect(body.weeklyReport).toMatchObject({
+      papersSubmitted: 0,
+      questionsAnswered: 0,
+      correct: 0,
+      wrong: 0,
+      blank: 0,
+      accuracy: 0,
+      weakTop3: [],
+    });
+    // 自然周：周一 ~ 周日，跨度为 6 天
+    const s = Date.parse(body.weeklyReport.weekStart);
+    const e = Date.parse(body.weeklyReport.weekEnd);
+    expect(Math.round((e - s) / 86_400_000)).toBe(6);
+  });
+});

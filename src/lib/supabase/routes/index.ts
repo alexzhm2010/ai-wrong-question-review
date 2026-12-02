@@ -8,8 +8,10 @@ import { PRACTICE_HANDLERS } from "./practice";
 import { ADMIN_HANDLERS } from "./admin";
 import { BATCH_HANDLERS } from "./batch";
 import { PAPER_HANDLERS } from "./paper";
+import { STATS_DASHBOARD_HANDLERS } from "./stats-dashboard";
 
 export const ROUTE_HANDLERS: RouteHandler[] = [
+  ...STATS_DASHBOARD_HANDLERS,
   ...PAPER_HANDLERS,
   ...BATCH_HANDLERS,
   ...MISC_HANDLERS,

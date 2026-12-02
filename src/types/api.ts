@@ -211,6 +211,59 @@ export interface AiQuotaResponse {
 }
 
 
+/** 统计中心统一聚合数据（/api/stats/dashboard） */
+export interface StatsDashboardData {
+    overview: {
+        total: number;
+        archived: number;
+        active: number;
+        neverDone: number;
+        wrongNotFixed: number;
+        mastered: number;
+        masteryRate: number;
+        activeDays: number;
+        thisWeekAnswered: number;
+    };
+    subjects: Array<{
+        name: string;
+        total: number;
+        neverDone: number;
+        wrongNotFixed: number;
+        mastered: number;
+    }>;
+    blindspot: {
+        neverDoneBySubject: Array<{ subjectId: string; subjectName: string; count: number; ids: string[] }>;
+        wrongNotFixed: Array<{ id: string; brief: string; wrongCount: number; subjectName: string }>;
+        weakTags: Array<{
+            name: string; subject: string; subjectLabel: string;
+            total: number; mastered: number; weak: number; rate: number;
+        }>;
+        dueToday: number;
+        cooldown: number;
+    };
+    knowledgeMap: Array<{
+        subject: string;
+        total: number;
+        mastered: number;
+        rate: number;
+        tags: Array<{ name: string; total: number; mastered: number; rate: number }>;
+    }>;
+    weeklyReport: {
+        weekStart: string;
+        weekEnd: string;
+        papersSubmitted: number;
+        questionsAnswered: number;
+        correct: number;
+        wrong: number;
+        blank: number;
+        accuracy: number;
+        newMastered: number;
+        weakTop3: string[];
+        totalMastered: number;
+        totalItems: number;
+    };
+}
+
 export interface AnalyticsData {
     totalErrors: number;
     masteredCount: number;
