@@ -193,6 +193,51 @@ describe("stats/dashboard 聚合", () => {
     expect(bySub.every((x: any) => x.ids.length <= 6)).toBe(true);
   });
 
+  it("气泡按第 3 层分类聚合，children 保留第 4 级知识点明细", async () => {
+    // 标签树：第2层「力学」(c1) → 第3层「牛顿运动」(cat1) → 第4级叶子「惯性」(leaf1)/「摩擦力」(leaf2)
+    const tags = [
+      { id: "c1", name: "力学", subject: "physics", parentId: null },
+      { id: "cat1", name: "牛顿运动", subject: "physics", parentId: "c1" },
+      { id: "leaf1", name: "惯性", subject: "physics", parentId: "cat1" },
+      { id: "leaf2", name: "摩擦力", subject: "physics", parentId: "cat1" },
+    ];
+    feed({
+      items: [
+        { id: "i1", subjectId: "s1", correctStreak: 1, lastResult: "correct" }, // 惯性：掌握
+        { id: "i2", subjectId: "s1", wrongCount: 2, lastResult: "wrong" },      // 惯性：待攻克
+        { id: "i3", subjectId: "s1", correctStreak: 1, lastResult: "correct" }, // 摩擦力：掌握
+      ],
+      subjects: [{ id: "s1", name: "物理" }],
+      links: [
+        { A: "i1", B: "leaf1" }, { A: "i2", B: "leaf1" }, { A: "i3", B: "leaf2" },
+      ],
+      tags,
+    });
+    const body = await (await run()).json();
+    const grp = body.knowledgeMap.find((g: any) => g.subject.includes("物理"));
+    expect(grp).toBeDefined();
+    // 气泡是第 3 层分类，不是第 4 级叶子
+    const cat = grp.tags.find((t: any) => t.name === "牛顿运动");
+    expect(cat).toBeDefined();
+    expect(grp.tags.some((t: any) => t.name === "惯性")).toBe(false);
+    // 分类层：3 题，2 掌握 1 待攻克，掌握率 2/3≈66.7，覆盖度 100%
+    expect(cat.total).toBe(3);
+    expect(cat.mastered).toBe(2);
+    expect(cat.weak).toBe(1);
+    expect(cat.progress).toBe(66.7);
+    expect(cat.itemIds).toEqual(expect.arrayContaining(["i1", "i2", "i3"]));
+    // children：第 4 级明细
+    expect(cat.children).toHaveLength(2);
+    const inertia = cat.children.find((c: any) => c.name === "惯性");
+    const friction = cat.children.find((c: any) => c.name === "摩擦力");
+    expect(inertia.total).toBe(2);
+    expect(inertia.mastered).toBe(1);
+    expect(inertia.weak).toBe(1);
+    expect(friction.total).toBe(1);
+    expect(friction.mastered).toBe(1);
+    expect(friction.itemIds).toEqual(["i3"]);
+  });
+
   it("周报字段齐全，周报自然周边界正确", async () => {
     feed({ items: [] });
     const body = await (await run()).json();

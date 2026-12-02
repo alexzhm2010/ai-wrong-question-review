@@ -6,6 +6,9 @@ import { hardNavigate } from "@/lib/navigation";
 import type { StatsDashboardData } from "@/types/api";
 
 type Tag = StatsDashboardData["knowledgeMap"][number]["tags"][number] & { subject: string };
+type Child = Tag["children"][number];
+/** 展开列表里的一行：第 4 级知识点 + 它所属的第 3 层分类 */
+type LeafRow = Child & { category: string; subject: string };
 
 const PALETTE = [
   "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#059669",
@@ -70,7 +73,7 @@ function signatureOf(t: Tag): string {
   return [t.subject, t.newCount, t.weak, t.steady, t.mastered].join("|");
 }
 
-function goToTag(t: Tag) {
+function goToTag(t: { name: string; itemIds?: string[] }) {
   // 优先带精确题目 id：气泡显示几道，点进去就是几道，避免 tag 模糊匹配口径不一致。
   // id 过多时 URL 会超长，退回 tag 查询（极端大知识点，打印页已按 knowledgePoints 覆盖）
   const ids = t.itemIds || [];
@@ -81,7 +84,7 @@ function goToTag(t: Tag) {
   }
 }
 
-/** 打印整簇未掌握题：合并簇内所有知识点 id 去重后生成一张卷 */
+/** 打印整簇未掌握题：合并簇内所有分类的 id 去重后生成一张卷（覆盖整个第 3 层分类簇） */
 function printClusterUnmastered(items: Tag[]) {
   const ids = Array.from(new Set(items.flatMap((t) => t.itemIds || [])));
   if (!ids.length) {
@@ -91,6 +94,25 @@ function printClusterUnmastered(items: Tag[]) {
   // 打印页内部按 40 分片请求图片，URL 可带较多 id；此处仅做去重与上限保护
   if (ids.length > 400 && !confirm(`共 ${ids.length} 道题，数量较多，仍要一次生成打印卷吗？`)) return;
   hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
+}
+
+/** 把一簇（多个第 3 层分类）摊平成第 4 级知识点行，同类同名合并计数 */
+function leavesOfCluster(items: Tag[]): LeafRow[] {
+  const rows = new Map<string, LeafRow>();
+  for (const cat of items) {
+    for (const ch of cat.children || []) {
+      const key = `${cat.subject}|${ch.name}`;
+      const cur = rows.get(key) || { ...ch, category: cat.name, subject: cat.subject, itemIds: [] };
+      cur.itemIds = Array.from(new Set([...(cur.itemIds || []), ...(ch.itemIds || [])]));
+      cur.total += ch.total;
+      cur.newCount += ch.newCount;
+      cur.weak += ch.weak;
+      cur.steady += ch.steady;
+      cur.mastered += ch.mastered;
+      rows.set(key, cur);
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.progress - b.progress || b.total - a.total);
 }
 
 /** 学科筛选项：全部 + 数据里实际出现的学科 */
@@ -173,17 +195,13 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
   };
 
   const onBubbleClick = (c: Cluster) => {
-    if (c.items.length > 1) {
-      // 多气泡簇：展开就近列表；再点一次收起
-      setExpanded((cur) => (cur === c.key ? null : c.key));
-      setTip(null);
-    } else {
-      setExpanded(null);
-      goToTag(c.items[0]);
-    }
+    // 气泡 = 第 3 层分类，点开一律展开第 4 级知识点明细；再点一次收起
+    setExpanded((cur) => (cur === c.key ? null : c.key));
+    setTip(null);
   };
 
   const expandedCluster = expanded ? clusters.find((c) => c.key === expanded) : null;
+  const expandedLeaves = expandedCluster ? leavesOfCluster(expandedCluster.items) : [];
 
   return (
     <div className="relative space-y-3">
@@ -225,7 +243,7 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
           width="100%"
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="知识点掌握四象限气泡图，横轴练习覆盖度，纵轴掌握率，越往右上越有优势，气泡大小代表题量，数据相同的知识点合并为一簇"
+          aria-label="知识点分类掌握四象限气泡图，气泡为第3层知识点分类，横轴练习覆盖度，纵轴掌握率，越往右上越有优势，气泡大小代表题量，点开看第4级知识点"
           onClick={() => setExpanded(null)}
         >
           {/* 四象限底色：越往右上越好。左上=一点就通(蓝) 右上=优势(绿) 左下=待启动(红) 右下=顽固攻坚(黄) */}
@@ -326,7 +344,7 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
                     pointerEvents="none"
                   >
                     {isMulti
-                      ? `${c.items.length} 个知识点`
+                      ? `${c.items.length} 个分类`
                       : (c.items[0].name.length > 5 ? c.items[0].name.slice(0, 4) + "…" : c.items[0].name)}
                   </text>
                 )}
@@ -343,11 +361,11 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
               top: tip.y,
             }}
           >
-            {tip.c.items.length > 1 && (
-              <div className="mb-1.5 rounded bg-amber-50 px-1.5 py-1 text-[10px] font-medium text-amber-700">
-                {tip.c.items.length} 个知识点数据相同，合并为一簇 · 点击展开
-              </div>
-            )}
+                {tip.c.items.length > 1 && (
+                  <div className="mb-1.5 rounded bg-amber-50 px-1.5 py-1 text-[10px] font-medium text-amber-700">
+                    {tip.c.items.length} 个第 3 层分类数据相同，合并为一簇 · 点击展开
+                  </div>
+                )}
             <div className="flex items-center gap-1.5 font-semibold">
               <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: tip.c.color }} />
               <span className="truncate">
@@ -366,7 +384,7 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
               <span className="text-green-600">已掌握 {tip.c.items[0].mastered}</span>
             </div>
             <div className="mt-1.5 border-t pt-1 text-[10px] text-muted-foreground">
-              {tip.c.items.length > 1 ? "点击展开知识点列表" : "点击生成专项打印卷"}
+              点击展开第 4 级知识点明细
             </div>
           </div>
         )}
@@ -380,7 +398,7 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
         const px = expandedCluster.x * scaleX;
         const py = expandedCluster.y * scaleY;
         const openUp = py > (rect?.height ?? H) * 0.55;
-        const panelW = 244;
+        const panelW = 286;
         const left = Math.max(8, Math.min(px - panelW / 2, (rect?.width ?? W) - panelW - 8));
         return (
           <div
@@ -395,7 +413,11 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
             }}
           >
             <div className="mb-1.5 flex items-center justify-between border-b pb-1.5">
-              <span className="text-xs font-semibold">这一簇有 {expandedCluster.items.length} 个知识点</span>
+              <span className="text-xs font-semibold">
+                {expandedCluster.items.length > 1
+                  ? `${expandedCluster.items.length} 个同类知识点分类`
+                  : expandedCluster.items[0].name}
+              </span>
               <button
                 type="button"
                 className="rounded px-1.5 text-[11px] text-muted-foreground hover:bg-secondary"
@@ -405,25 +427,38 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
               </button>
             </div>
             <div className="mb-1.5 text-[10px] text-muted-foreground">
-              数据相同：未做 {expandedCluster.items[0].newCount} · 待攻克 {expandedCluster.items[0].weak} · 会过又忘了 {expandedCluster.items[0].steady} · 已掌握 {expandedCluster.items[0].mastered}
+              {expandedCluster.items.length > 1 ? "这些分类数据相同，合并为一簇 · " : "第 3 层分类 · "}
+              {expandedCluster.items.reduce((s, t) => s + t.total, 0)} 题 · 已掌握 {expandedCluster.items.reduce((s, t) => s + t.mastered, 0)} · 未掌握 {expandedCluster.items.reduce((s, t) => s + (t.total - t.mastered), 0)}
             </div>
-            <div className="max-h-56 space-y-0.5 overflow-y-auto">
-              {expandedCluster.items.map((t) => (
+            <div className="mb-1 border-b pb-1 text-[10px] font-medium text-muted-foreground">第 4 级知识点（点开看题）</div>
+            <div className="max-h-52 space-y-0.5 overflow-y-auto">
+              {expandedLeaves.length === 0 && (
+                <div className="px-1.5 py-2 text-[11px] text-muted-foreground">该分类暂无第 4 级知识点明细</div>
+              )}
+              {expandedLeaves.map((leaf) => (
                 <button
-                  key={t.name}
+                  key={`${leaf.category}|${leaf.name}`}
                   type="button"
-                  onClick={() => goToTag(t)}
+                  onClick={() => goToTag(leaf)}
                   className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-secondary"
                 >
-                  <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: colorOf(t.subject) }} />
-                  <span className="min-w-0 flex-1 truncate">{t.name}</span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">{t.total} 题</span>
+                  <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: colorOf(leaf.subject) }} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{leaf.name}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">{leaf.category}</span>
+                  </span>
+                  <span className="shrink-0 text-right text-[10px]">
+                    <span className="block text-muted-foreground">{leaf.total} 题</span>
+                    <span className={leaf.mastered > 0 ? "block text-green-600" : "block text-red-600"}>
+                      会 {leaf.mastered}
+                    </span>
+                  </span>
                 </button>
               ))}
             </div>
             <div className="mt-1.5 border-t pt-1.5">
               <div className="text-[10px] text-muted-foreground">
-                点某个知识点生成专项打印卷 · 或一次打印这一簇全部未掌握题
+                点第 4 级知识点生成专项卷 · 或一次打印整个分类的未掌握题
               </div>
               <button
                 type="button"

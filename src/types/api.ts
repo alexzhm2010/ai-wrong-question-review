@@ -253,11 +253,19 @@ export interface StatsDashboardData {
         progress: number;
         rate: number;
         tags: Array<{
+            /** 第 3 层分类名（气泡按此聚合，坐标由分类下所有题目综合计算） */
             name: string; total: number;
             newCount: number; weak: number; steady: number; mastered: number;
             progress: number; rate: number;
-            /** 该知识点下的题目 id（统计口径、未归档），用于点击直达专项卷时数量精确一致 */
+            /** 该分类下所有题目 id（统计口径、未归档），用于打印全部未掌握 */
             itemIds?: string[];
+            /** 第 4 级叶子知识点明细：点分类气泡后展开展示 */
+            children: Array<{
+                name: string; total: number;
+                newCount: number; weak: number; steady: number; mastered: number;
+                progress: number; rate: number;
+                itemIds?: string[];
+            }>;
         }>;
     }>;
     weeklyReport: {

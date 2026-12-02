@@ -78,7 +78,7 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                 <div>
                     <h2 className="text-base font-bold">知识点掌握地图</h2>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        气泡图越往右上越有优势 · 按学科筛选只看本科目，同数据合并一簇点开看明细
+                        每个气泡=第 3 层知识点分类，越往右上越有优势 · 点开看第 4 级知识点明细
                     </p>
                 </div>
                 <div className="flex shrink-0 rounded-lg border bg-card p-0.5">
@@ -117,7 +117,7 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                                 >
                                     <span className="text-sm font-bold">{g.subject}</span>
                                     <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                                        {g.tags.length} 个知识点
+                                        {g.tags.length} 个分类
                                     </span>
                                     <span className="ml-auto flex items-center gap-2 text-xs tabular-nums">
                                         <span className="text-muted-foreground">推进 {Math.round(g.progress)}%</span>

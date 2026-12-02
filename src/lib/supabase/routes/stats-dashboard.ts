@@ -74,19 +74,21 @@ interface ItemLite {
   lastAttemptAt?: string | null;
   createdAt?: string | null;
   knowledgePoints?: string | null;
-  tags?: Array<{ name?: string; subject?: string }>;
+  tags?: Array<{ id?: string; name?: string; subject?: string; parentId?: string | null }>;
 }
 
 /**
- * 一道题的知识点（含 subject）：优先关联标签，其次 knowledgePoints JSON。
+ * 一道题的知识点（含 subject 与标签 id）：优先关联标签，其次 knowledgePoints JSON。
  * fallback subject 用题目自己的学科 key 补上——大部分题目的知识点存在
  * knowledgePoints 字符串里（无学科字段），若不补，知识点地图会全部堆到「未分类」。
+ * tagId 用于向上追溯标签树、定位第 3 层分类。
  */
-function knowledgeOf(item: ItemLite, subjectKey = ""): Array<{ name: string; subject: string }> {
+function knowledgeOf(item: ItemLite, subjectKey = ""): Array<{ name: string; subject: string; tagId?: string }> {
   const fromTags = (item.tags || [])
     .map((t) => ({
       name: String(t?.name || "").trim(),
       subject: subjectLabel(String((t as any)?.subject || "").trim() || subjectKey),
+      tagId: t?.id ? String(t.id) : undefined,
     }))
     .filter((x) => x.name);
   if (fromTags.length) {
@@ -124,7 +126,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       restJson<any[]>(`/ErrorItem?select=${ITEM_FIELDS}&limit=5000`).catch(() => []),
       restJson<any[]>("/Subject?select=id,name&limit=500").catch(() => []),
       restJson<any[]>("/_ErrorItemToKnowledgeTag?select=A,B&limit=20000").catch(() => []),
-      restJson<any[]>("/KnowledgeTag?select=id,name,subject&limit=5000").catch(() => []),
+      restJson<any[]>("/KnowledgeTag?select=id,name,subject,parentId&limit=5000").catch(() => []),
       restJson<any[]>("/ExamPaper?select=code,score,correctCount,itemCount,submittedAt&limit=500").catch(() => []),
       restJson<any[]>("/ExamPaperItem?select=paperCode,errorItemId,verdict,judgedAt&limit=5000").catch(() => []),
     ]);
@@ -209,48 +211,89 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       else cooldown++;
     }
 
-    // ---- 知识点聚合（地图 + 薄弱榜共用）----
+    // ---- 标签树：把第 4 级叶子知识点上卷到第 3 层分类 ----
+    // KnowledgeTag 是 parentId 树：学科(1)→…→分类(3)→叶子知识点(4)。
+    // 一道题的知识点（叶子）→ 它的直接父节点即「第 3 层分类」；气泡按分类聚合，
+    // 分类下保留第 4 级知识点明细 children。找不到父/无关联时退化为叶子自身。
+    // 复用上方装配题目时建立的 tagById（含 parentId 字段）
+    const categoryOf = (k: { name: string; subject: string; tagId?: string }): { name: string; subject: string } => {
+      const node = (k.tagId && tagById.get(k.tagId)) || null;
+      if (node?.parentId) {
+        const parent = tagById.get(String(node.parentId));
+        if (parent?.name) {
+          return {
+            name: String(parent.name).trim(),
+            subject: parent.subject ? subjectLabel(String(parent.subject)) : k.subject,
+          };
+        }
+      }
+      // 无关联标签（knowledgePoints 文本兜底）：用叶子自身作为分类
+      return { name: k.name, subject: k.subject };
+    };
+
     // 四档口径：new 未做 / weak 做错没答对过 / steady 会过又忘了 / mastered 答对过(熟练度≥1)
     type Band4 = { total: number; newCount: number; weak: number; steady: number; mastered: number; itemIds: string[] };
     const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0, itemIds: [] });
-    const kpMap = new Map<string, Band4 & { name: string; subject: string }>();
+    type Cat3 = Band4 & { name: string; subject: string; children: Array<Band4 & { name: string }> };
+
+    // 分类聚合（气泡用）：key = subject|categoryName
+    const catMap = new Map<string, Cat3>();
     for (const i of active) {
       const band = bandOf(i as any);
       for (const k of knowledgeOf(i, nameOf(i.subjectId))) {
-        const cur = kpMap.get(k.name) || { ...empty4(), name: k.name, subject: k.subject };
+        const cat = categoryOf(k);
+        const key = `${cat.subject}|${cat.name}`;
+        const cur: Cat3 = catMap.get(key) || { ...empty4(), name: cat.name, subject: cat.subject, children: [] };
         cur.total++;
-        // 带上精确题目 id，供点击知识点直达专项卷（与气泡显示数量完全一致）
         if (i.id) cur.itemIds.push(String(i.id));
         if (band === "mastered") cur.mastered++;
         else if (band === "steady") cur.steady++;
         else if (band === "weak") cur.weak++;
         else cur.newCount++;
-        if (!cur.subject && k.subject) cur.subject = k.subject;
-        kpMap.set(k.name, cur);
+        // 第 4 级叶子明细
+        let child = cur.children.find((c) => c.name === k.name);
+        if (!child) {
+          child = { ...empty4(), name: k.name };
+          cur.children.push(child);
+        }
+        child.total++;
+        if (i.id) child.itemIds.push(String(i.id));
+        if (band === "mastered") child.mastered++;
+        else if (band === "steady") child.steady++;
+        else if (band === "weak") child.weak++;
+        else child.newCount++;
+        catMap.set(key, cur);
       }
     }
-    // 保留 rate 字段供薄弱榜/兼容；掌握进度只算当前已掌握(mastered)，
-    // 「会过又忘了」(steady) 不算进度——它退步了，正需要重新巩固。
+    // 掌握进度只算当前已掌握(mastered)，「会过又忘了」(steady) 不算进度——它退步了
     const progressOf = (t: Band4) => t.total > 0 ? t.mastered / t.total : 0;
-    const allTags = [...kpMap.values()]
-      .filter((t) => t.total >= 2) // 只出现过 1 次的点，四档分布会误导
+    const allCats = [...catMap.values()]
+      .filter((t) => t.total >= 2) // 只出现过 1 次的分类，四档分布会误导
       .map((t) => ({
         ...t,
         rate: Math.round((t.mastered / t.total) * 1000) / 10,
         progress: Math.round(progressOf(t) * 1000) / 10,
+        children: t.children
+          .map((c) => ({ ...c, rate: c.total > 0 ? Math.round((c.mastered / c.total) * 1000) / 10 : 0,
+            progress: Math.round(progressOf(c) * 1000) / 10 }))
+          .sort((a, b) => a.progress - b.progress || b.total - a.total),
       }))
       .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total);
-    const weakTags = allTags.slice(0, 10).map((t) => ({
-      ...t, subjectLabel: subjectLabel(t.subject), itemIds: t.itemIds,
-    }));
 
-    // 知识点地图：按学科分组的树
-    const mapBySubject = new Map<string, typeof allTags>();
-    for (const t of allTags) {
-      const key = subjectLabel(t.subject);
-      const arr = mapBySubject.get(key) || [];
+    // 薄弱榜仍按第 4 级叶子知识点（保留原有诊断粒度）：从分类 children 摊平
+    const leafFlat = allCats.flatMap((c) => c.children.map((ch) => ({ ...ch, subject: c.subject })));
+    let weakTags = leafFlat
+      .filter((t) => t.total >= 2)
+      .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total)
+      .slice(0, 10)
+      .map((t) => ({ ...t, subjectLabel: subjectLabel(t.subject), itemIds: t.itemIds }));
+
+    // 知识点地图：按学科分组的树（气泡 = 第 3 层分类，tags[].children = 第 4 级知识点）
+    const mapBySubject = new Map<string, typeof allCats>();
+    for (const t of allCats) {
+      const arr = mapBySubject.get(t.subject) || [];
       arr.push(t);
-      mapBySubject.set(key, arr);
+      mapBySubject.set(t.subject, arr);
     }
     const knowledgeMap = [...mapBySubject.entries()]
       .map(([subject, list]) => {
@@ -273,6 +316,11 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
             name: x.name, total: x.total, newCount: x.newCount, weak: x.weak,
             steady: x.steady, mastered: x.mastered, progress: x.progress, rate: x.rate,
             itemIds: x.itemIds,
+            children: x.children.map((c) => ({
+              name: c.name, total: c.total, newCount: c.newCount, weak: c.weak,
+              steady: c.steady, mastered: c.mastered, progress: c.progress, rate: c.rate,
+              itemIds: c.itemIds,
+            })),
           })),
         };
       })
