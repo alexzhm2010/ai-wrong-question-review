@@ -181,8 +181,17 @@ export function ImageEditor({
         if (!canvas || !box || !stage || !base) return;
 
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        const cw = box.clientWidth;
-        const ch = box.clientHeight;
+        /**
+         * 缩放基准必须用「stage 实际可用的内容区」，不能用 box.clientWidth。
+         * box 带 px-2/pb-2 内边距，clientWidth 含 padding；若据此算出 stage 宽，
+         * stage 作为 flex item 会被压到内容区宽度，而 canvas 是 absolute 定位
+         * （left=padX）不跟着压缩——两者错位，裁剪框右边缘比图片右边缩进去一截，
+         * 搬移选区也会整体偏移。这里直接读 stage 父元素（flex 容器）的内容尺寸，
+         * 它恰好等于 box 去掉 padding 后的可用宽高，从根上让 overlay 与 canvas 对齐。
+         */
+        const flexBox = stage.parentElement;
+        const cw = flexBox ? flexBox.clientWidth : box.clientWidth;
+        const ch = flexBox ? flexBox.clientHeight : box.clientHeight;
         if (!cw || !ch) return;
 
         /**
