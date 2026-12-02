@@ -210,22 +210,33 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
     }
 
     // ---- 知识点聚合（地图 + 薄弱榜共用）----
-    const kpMap = new Map<string, { name: string; subject: string; total: number; mastered: number; weak: number }>();
+    // 四档口径：new 未做 / weak 做错未翻盘 / steady 对过1次(进步中) / mastered 连对2次(已掌握)
+    type Band4 = { total: number; newCount: number; weak: number; steady: number; mastered: number };
+    const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0 });
+    const kpMap = new Map<string, Band4 & { name: string; subject: string }>();
     for (const i of active) {
       const band = bandOf(i as any);
       for (const k of knowledgeOf(i, nameOf(i.subjectId))) {
-        const cur = kpMap.get(k.name) || { name: k.name, subject: k.subject, total: 0, mastered: 0, weak: 0 };
+        const cur = kpMap.get(k.name) || { ...empty4(), name: k.name, subject: k.subject };
         cur.total++;
         if (band === "mastered") cur.mastered++;
-        if (band === "weak") cur.weak++;
+        else if (band === "steady") cur.steady++;
+        else if (band === "weak") cur.weak++;
+        else cur.newCount++;
         if (!cur.subject && k.subject) cur.subject = k.subject;
         kpMap.set(k.name, cur);
       }
     }
+    // 保留 rate 字段供薄弱榜/兼容；掌握进度 = (对过的题)/总数，用于地图排序
+    const progressOf = (t: Band4) => t.total > 0 ? (t.mastered + t.steady) / t.total : 0;
     const allTags = [...kpMap.values()]
-      .filter((t) => t.total >= 2) // 只出现过 1 次的点，0%/100% 会误导
-      .map((t) => ({ ...t, rate: Math.round((t.mastered / t.total) * 1000) / 10 }))
-      .sort((a, b) => a.rate - b.rate || b.weak - a.weak || b.total - a.total);
+      .filter((t) => t.total >= 2) // 只出现过 1 次的点，四档分布会误导
+      .map((t) => ({
+        ...t,
+        rate: Math.round((t.mastered / t.total) * 1000) / 10,
+        progress: Math.round(progressOf(t) * 1000) / 10,
+      }))
+      .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total);
     const weakTags = allTags.slice(0, 10).map((t) => ({ ...t, subjectLabel: subjectLabel(t.subject) }));
 
     // 知识点地图：按学科分组的树
@@ -240,15 +251,26 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       .map(([subject, list]) => {
         const total = list.reduce((s, x) => s + x.total, 0);
         const mastered = list.reduce((s, x) => s + x.mastered, 0);
+        const steady = list.reduce((s, x) => s + x.steady, 0);
+        const weak = list.reduce((s, x) => s + x.weak, 0);
+        const newCount = list.reduce((s, x) => s + x.newCount, 0);
+        const progress = total > 0 ? Math.round(((mastered + steady) / total) * 1000) / 10 : 0;
         return {
           subject,
           total,
+          newCount,
+          weak,
+          steady,
           mastered,
+          progress,
           rate: total > 0 ? Math.round((mastered / total) * 1000) / 10 : 0,
-          tags: list.map((x) => ({ name: x.name, total: x.total, mastered: x.mastered, rate: x.rate })),
+          tags: list.map((x) => ({
+            name: x.name, total: x.total, newCount: x.newCount, weak: x.weak,
+            steady: x.steady, mastered: x.mastered, progress: x.progress, rate: x.rate,
+          })),
         };
       })
-      .sort((a, b) => a.rate - b.rate || b.total - a.total);
+      .sort((a, b) => a.progress - b.progress || b.total - a.total);
 
     // ---- 学情周报（自然周）----
     const wk = weekRange();

@@ -159,17 +159,21 @@ export function BlindspotPanel({ data }: { data: Blindspot }) {
                 <div className="mb-1 flex items-center justify-between text-xs">
                   <span className="truncate pr-2 group-hover:underline">{t.name}</span>
                   <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {t.subjectLabel} · {t.mastered}/{t.total} · {Math.round(t.rate)}%
+                    {t.subjectLabel} · 对过 {t.steady + t.mastered}/{t.total}
                   </span>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.max(2, Math.round(t.rate))}%`,
-                      backgroundColor: t.mastered === 0 ? "#cbd5e1" : t.rate >= 70 ? "#16a34a" : t.rate >= 40 ? "#f59e0b" : "#dc2626",
-                    }}
-                  />
+                <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  {[
+                    ["newCount", "#cbd5e1"],
+                    ["weak", "#ef4444"],
+                    ["steady", "#f59e0b"],
+                    ["mastered", "#22c55e"],
+                  ].map(([key, color]) => {
+                    const n = (t as any)[key] as number || 0;
+                    return n > 0
+                      ? <div key={key} style={{ width: `${(n / t.total) * 100}%`, backgroundColor: color }} />
+                      : null;
+                  })}
                 </div>
               </button>
             ))}

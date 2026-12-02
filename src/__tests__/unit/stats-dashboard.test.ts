@@ -116,6 +116,41 @@ describe("stats/dashboard 聚合", () => {
     expect(names).toContain("惯性");
     expect(names).not.toContain("重力");
     expect(names).not.toContain("仅一次");
+    // 惯性两道都是「错过没翻盘」→ weak=2，四档其余为 0，进度 0
+    const inertia = body.blindspot.weakTags.find((t: any) => t.name === "惯性");
+    expect(inertia.weak).toBe(2);
+    expect(inertia.steady).toBe(0);
+    expect(inertia.mastered).toBe(0);
+    expect(inertia.newCount).toBe(0);
+    expect(inertia.progress).toBe(0);
+  });
+
+  it("知识点地图四档互斥且总和=total，进步中(对过1次)计入进度", async () => {
+    const tags = [{ id: "t1", name: "摩擦力", subject: "physics" }];
+    feed({
+      items: [
+        { id: "new", lastResult: null },                          // new
+        { id: "weak", wrongCount: 2, lastResult: "wrong" },       // weak
+        { id: "steady", correctStreak: 1, lastResult: "correct" },// steady
+        { id: "done", correctStreak: 2, lastResult: "correct" },  // mastered
+      ],
+      links: tags.flatMap((t) => ["new", "weak", "steady", "done"].map((id) => ({ A: id, B: t.id }))),
+      tags,
+    });
+    const body = await (await run()).json();
+    const grp = body.knowledgeMap.find((g: any) => g.subject.includes("物理"));
+    expect(grp).toBeDefined();
+    const tag = grp.tags.find((t: any) => t.name === "摩擦力");
+    expect(tag).toBeDefined();
+    expect(tag.total).toBe(4);
+    expect(tag.newCount + tag.weak + tag.steady + tag.mastered).toBe(4);
+    expect(tag.newCount).toBe(1);
+    expect(tag.weak).toBe(1);
+    expect(tag.steady).toBe(1);
+    expect(tag.mastered).toBe(1);
+    // 进度 = (对过的 steady + mastered)/total = 2/4 = 50%；掌握率仍严格 = 1/4 = 25%
+    expect(tag.progress).toBe(50);
+    expect(tag.rate).toBe(25);
   });
 
   it("从没做过的题按学科聚合，且只带示例 id", async () => {

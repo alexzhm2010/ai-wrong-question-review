@@ -236,7 +236,8 @@ export interface StatsDashboardData {
         wrongNotFixed: Array<{ id: string; brief: string; wrongCount: number; subjectName: string }>;
         weakTags: Array<{
             name: string; subject: string; subjectLabel: string;
-            total: number; mastered: number; weak: number; rate: number;
+            total: number; newCount: number; weak: number; steady: number; mastered: number;
+            progress: number; rate: number;
         }>;
         dueToday: number;
         cooldown: number;
@@ -244,9 +245,17 @@ export interface StatsDashboardData {
     knowledgeMap: Array<{
         subject: string;
         total: number;
+        newCount: number;
+        weak: number;
+        steady: number;
         mastered: number;
+        progress: number;
         rate: number;
-        tags: Array<{ name: string; total: number; mastered: number; rate: number }>;
+        tags: Array<{
+            name: string; total: number;
+            newCount: number; weak: number; steady: number; mastered: number;
+            progress: number; rate: number;
+        }>;
     }>;
     weeklyReport: {
         weekStart: string;
