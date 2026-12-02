@@ -1,11 +1,17 @@
 import { describe, it, expect } from "vitest";
 import {
     CROP_HANDLES,
+    CROP_PAD,
     FULL_CROP,
     MAX_HISTORY,
+    clampCropCoord,
+    clampCropRect,
     clampRect,
+    cropRectToPixels,
     hitCropHandle,
     isFullCrop,
+    moveCropRect,
+    normalizeCropRect,
     resizeCropRect,
     eraseWidthRatio,
     hitHandle,
@@ -224,6 +230,8 @@ describe("裁剪框：命中把位与自由缩放", () => {
         expect(isFullCrop({ x: 0, y: 0, w: 0.999, h: 1 })).toBe(true);
         expect(isFullCrop({ x: 0, y: 0, w: 0.99, h: 1 })).toBe(false);
         expect(isFullCrop(box)).toBe(false);
+        // 向外扩展的框不能当成"没裁"，否则点「按框裁剪」会被跳过
+        expect(isFullCrop({ x: -0.15, y: -0.15, w: 1.3, h: 1.3 })).toBe(false);
     });
 
     it("四角命中", () => {
@@ -273,14 +281,29 @@ describe("裁剪框：命中把位与自由缩放", () => {
     it("反向拖不产生负宽高", () => {
         const r = resizeCropRect(box, "e", { x: 0.1, y: 0.5 });
         expect(r.w).toBeGreaterThanOrEqual(0.02);
-        expect(r.x).toBeGreaterThanOrEqual(0);
-        expect(r.x + r.w).toBeLessThanOrEqual(1);
+        expect(r.x).toBeGreaterThanOrEqual(-0.3);
+        expect(r.x + r.w).toBeLessThanOrEqual(1.3);
     });
 
-    it("指针拖出画布会被夹回来", () => {
+    it("指针拖出图片边界会被夹到扩展上限 1+CROP_PAD", () => {
         const r = resizeCropRect(box, "se", { x: 2, y: 2 });
+        expect(r.x + r.w).toBeCloseTo(1.3, 6);
+        expect(r.y + r.h).toBeCloseTo(1.3, 6);
+    });
+
+    it("把边拖到图片外 → 扩出留白（x 为负 / 宽超过 1）", () => {
+        // 往左上拖 nw 手柄，锚点（右下 0.8,0.8）不动，框向左上扩
+        const r = resizeCropRect(box, "nw", { x: -0.2, y: -0.1 });
+        expect(r.x).toBeCloseTo(-0.2, 6);
+        expect(r.y).toBeCloseTo(-0.1, 6);
+        expect(r.x + r.w).toBeCloseTo(0.8, 6);
+        expect(r.y + r.h).toBeCloseTo(0.8, 6);
+    });
+
+    it("单边上界不超过 CROP_PAD=0.3", () => {
+        const r = resizeCropRect(FULL_CROP, "w", { x: -5, y: 0.5 });
+        expect(r.x).toBeCloseTo(-0.3, 6);
         expect(r.x + r.w).toBeCloseTo(1, 6);
-        expect(r.y + r.h).toBeCloseTo(1, 6);
     });
 
     it("框选矩形 → 像素矩形：保存落点就是屏幕上那个框", () => {
@@ -296,5 +319,48 @@ describe("裁剪框：命中把位与自由缩放", () => {
             expect(r.w).toBeGreaterThan(0);
             expect(r.h).toBeGreaterThan(0);
         }
+    });
+});
+
+describe("裁剪框向外扩展（留白）", () => {
+    it("clampCropCoord 夹到 [-CROP_PAD, 1+CROP_PAD]，非有限值退回 0", () => {
+        expect(clampCropCoord(-5)).toBeCloseTo(-CROP_PAD, 6);
+        expect(clampCropCoord(5)).toBeCloseTo(1 + CROP_PAD, 6);
+        expect(clampCropCoord(0.5)).toBeCloseTo(0.5, 6);
+        expect(clampCropCoord(NaN)).toBe(0);
+    });
+
+    it("clampCropRect 允许负坐标，但整体不越出扩展画布", () => {
+        const r = clampCropRect({ x: -1, y: -1, w: 4, h: 4 });
+        expect(r.x).toBeCloseTo(-CROP_PAD, 6);
+        expect(r.y).toBeCloseTo(-CROP_PAD, 6);
+        expect(r.w).toBeCloseTo(1 + 2 * CROP_PAD, 6);
+        expect(r.h).toBeCloseTo(1 + 2 * CROP_PAD, 6);
+    });
+
+    it("moveCropRect 能把框整体移到图片外", () => {
+        const r = moveCropRect(FULL_CROP, -0.2, -0.2);
+        expect(r.x).toBeCloseTo(-0.2, 6);
+        expect(r.y).toBeCloseTo(-0.2, 6);
+        expect(r.w).toBeCloseTo(1, 6);
+        // 右边/下边仍在 1+CROP_PAD 内
+        expect(r.x + r.w).toBeCloseTo(0.8, 6);
+    });
+
+    it("normalizeCropRect 支持从图内拖到图外，且反向拖也能归一化", () => {
+        const a = normalizeCropRect({ x: 0.1, y: 0.1 }, { x: -0.2, y: 1.2 });
+        expect(a.x).toBeCloseTo(-0.2, 6);
+        expect(a.y).toBeCloseTo(0.1, 6);
+        expect(a.w).toBeCloseTo(0.3, 6);
+        expect(a.h).toBeCloseTo(1.1, 6);
+        // 反向拖结果与正向一致
+        const b = normalizeCropRect({ x: -0.2, y: 1.2 }, { x: 0.1, y: 0.1 });
+        expect(b).toEqual(a);
+    });
+
+    it("cropRectToPixels 允许负偏移与超尺寸（不像 rectToPixels 掐进画布）", () => {
+        expect(cropRectToPixels({ x: -0.25, y: -0.1, w: 1.5, h: 1.2 }, 1000, 800)).toEqual({
+            x: -250, y: -80, w: 1500, h: 960,
+        });
     });
 });

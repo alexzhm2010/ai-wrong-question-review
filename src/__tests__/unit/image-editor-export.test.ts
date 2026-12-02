@@ -91,3 +91,48 @@ describe("exportEdited 体积兜底", () => {
         expect(calls.length).toBeLessThanOrEqual(10); // 有限次，不死循环
     });
 });
+
+describe("cropCanvas 向外扩展留白", () => {
+    it("裁剪框超出原图时：先铺纸色，再把原图按负偏移贴上，输出画布更大", async () => {
+        const { cropCanvas } = await import("@/lib/image-editor-render");
+        // createCanvas 会创建输出画布；让它返回带 spy 的假 canvas 便于断言
+        const fillRect = vi.fn();
+        const drawImage = vi.fn();
+        const ctx = { fillStyle: "", fillRect, drawImage, imageSmoothingEnabled: false, imageSmoothingQuality: "" };
+        const outCanvas = {
+            width: 0,
+            height: 0,
+            getContext: () => ctx,
+        } as unknown as HTMLCanvasElement;
+        vi.spyOn(document, "createElement").mockReturnValue(outCanvas);
+
+        const base = { width: 1000, height: 800 } as HTMLCanvasElement;
+        // 框向左上各扩 0.25：x=-250,y=-200,w=1500,h=1200
+        cropCanvas(base, { x: -0.25, y: -0.25, w: 1.5, h: 1.5 }, "#e6e4df");
+
+        expect(outCanvas.width).toBe(1500);
+        expect(outCanvas.height).toBe(1200);
+        expect(ctx.fillStyle).toBe("#e6e4df");
+        expect(fillRect).toHaveBeenCalledWith(0, 0, 1500, 1200);
+        // 原图左上角落在输出画布 (250, 200)，即 drawImage(base, 250, 200)
+        expect(drawImage).toHaveBeenCalledWith(base, 250, 200);
+    });
+
+    it("裁剪框在原图内时：负号翻转成正确正向偏移（x=200 → drawImage offset -200）", async () => {
+        const { cropCanvas } = await import("@/lib/image-editor-render");
+        const drawImage = vi.fn();
+        const outCanvas = {
+            width: 0,
+            height: 0,
+            getContext: () => ({ fillStyle: "", fillRect: vi.fn(), drawImage, imageSmoothingEnabled: false, imageSmoothingQuality: "" }),
+        } as unknown as HTMLCanvasElement;
+        vi.spyOn(document, "createElement").mockReturnValue(outCanvas);
+
+        const base = { width: 1000, height: 800 } as HTMLCanvasElement;
+        cropCanvas(base, { x: 0.2, y: 0.1, w: 0.5, h: 0.5 });
+
+        expect(outCanvas.width).toBe(500);
+        expect(outCanvas.height).toBe(400);
+        expect(drawImage).toHaveBeenCalledWith(base, -200, -80);
+    });
+});

@@ -10,6 +10,7 @@ import {
     type EraseOp,
     type MoveOp,
     type Rect,
+    cropRectToPixels,
     eraseWidthRatio,
     pickPaperColor,
     rectToPixels,
@@ -173,12 +174,31 @@ export function drawMovePreview(
     ctx.restore();
 }
 
-/** 裁掉选区以外的部分，返回新画布（用于「裁剪」确认） */
-export function cropCanvas(base: HTMLCanvasElement, rect: Rect): HTMLCanvasElement {
-    const r = rectToPixels(rect, base.width, base.height);
+/**
+ * 按裁剪框导出新画布（用于「按框裁剪」确认）。
+ *
+ * rect 允许超出原图（x/y 为负、w/h 更大）——这就是"上下左右拓展区域"：
+ * 先整块铺纸色，再把原图按偏移贴上去，框外多出来的部分就是留白。
+ * 偏移用 cropRectToPixels：它不像 rectToPixels 那样把坐标掐进 0~1。
+ *
+ * @param paperColor 留白色，取原图采样纸面色，避免留白像贴了块纯白补丁
+ */
+export function cropCanvas(
+    base: HTMLCanvasElement,
+    rect: Rect,
+    paperColor = "#ffffff",
+): HTMLCanvasElement {
+    const r = cropRectToPixels(rect, base.width, base.height);
     const out = createCanvas(r.w, r.h);
     const ctx = out.getContext("2d");
-    if (ctx) ctx.drawImage(base, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+    if (ctx) {
+        ctx.fillStyle = paperColor;
+        ctx.fillRect(0, 0, r.w, r.h);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        // 原图左上角在输出画布上的落点 = -rect.x/-rect.y 的像素（负值即向左上偏移）
+        ctx.drawImage(base, -r.x, -r.y);
+    }
     return out;
 }
 

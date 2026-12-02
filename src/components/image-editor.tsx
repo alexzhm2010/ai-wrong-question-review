@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-    Eraser, Loader2, Maximize2, Move, RotateCcw, Scissors, Undo2, X, Check, ChevronLeft,
+    Eraser, Expand, Loader2, Maximize2, Move, RotateCcw, Scissors, Undo2, X, Check, ChevronLeft,
 } from "lucide-react";
 import {
     type EditOp,
@@ -24,17 +24,21 @@ import {
     type Pt,
     type Rect,
     CROP_HANDLES,
+    CROP_PAD,
     type CropHandle,
     FULL_CROP,
     clamp01,
-    clampRect,
+    clampCropCoord,
+    clampCropRect,
     eraseWidthRatio,
     hitCropHandle,
     hitHandle,
     hitRect,
     isFullCrop,
     isRectUsable,
+    moveCropRect,
     moveRect,
+    normalizeCropRect,
     normalizeRect,
     popOp,
     pushOp,
@@ -116,6 +120,8 @@ export function ImageEditor({
     const cropStackRef = useRef<{ base: HTMLCanvasElement; ops: EditOp[]; cropSel: Rect }[]>([]);
 
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    /** 扩展画布容器：裁剪模式下尺寸 = 图片 + 四周留白，overlay 以它为定位基准 */
+    const stageRef = useRef<HTMLDivElement>(null);
     const boxRef = useRef<HTMLDivElement>(null);
     const rafRef = useRef(0);
     /** 一次拖拽的临时状态；用 ref 避免 pointermove 里读到旧 state */
@@ -171,15 +177,26 @@ export function ImageEditor({
     const paint = useCallback(() => {
         const canvas = canvasRef.current;
         const box = boxRef.current;
-        if (!canvas || !box || !base) return;
+        const stage = stageRef.current;
+        if (!canvas || !box || !stage || !base) return;
 
         const dpr = Math.min(2, window.devicePixelRatio || 1);
         const cw = box.clientWidth;
         const ch = box.clientHeight;
         if (!cw || !ch) return;
-        const scale = Math.min(cw / base.width, ch / base.height);
+
+        /**
+         * 裁剪模式四周预留一圈「留白区」，让裁剪框能拖到图片外扩出空白。
+         * 图片本体按 (1+2*CROP_PAD) 缩放，本体四周就有 CROP_PAD 比例的空隙；
+         * 非裁剪模式 pad=0，行为与旧版完全一致。
+         */
+        const pad = mode === "crop" ? CROP_PAD : 0;
+        const span = 1 + 2 * pad;
+        const scale = Math.min(cw / (base.width * span), ch / (base.height * span));
         const dw = Math.max(1, Math.floor(base.width * scale));
         const dh = Math.max(1, Math.floor(base.height * scale));
+        const padX = Math.floor(dw * pad);
+        const padY = Math.floor(dh * pad);
         const pw = Math.floor(dw * dpr);
         const ph = Math.floor(dh * dpr);
 
@@ -189,11 +206,16 @@ export function ImageEditor({
         }
         canvas.style.width = `${dw}px`;
         canvas.style.height = `${dh}px`;
+        canvas.style.left = `${padX}px`;
+        canvas.style.top = `${padY}px`;
+        // 扩展画布（stage）尺寸 = 图片本体 + 四周留白；overlay 以它为定位基准
+        stage.style.width = `${dw + 2 * padX}px`;
+        stage.style.height = `${dh + 2 * padY}px`;
 
         renderTo(base, ops, canvas);
         const live = livePreviewRef.current;
         if (live) drawMovePreview(canvas, live.src, live.dst, live.color);
-    }, [base, ops]);
+    }, [base, ops, mode]);
 
     const requestPaint = useCallback(() => {
         if (rafRef.current) return;
@@ -216,15 +238,26 @@ export function ImageEditor({
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
     }, []);
 
-    /** 归一化坐标：相对 canvas 的 CSS 盒子 */
-    const toNorm = useCallback((e: React.PointerEvent): Pt => {
+    /**
+     * 归一化坐标：相对「图片本体」的 CSS 盒子。
+     *
+     * 裁剪模式允许拖到图片外做留白，所以夹到 [-CROP_PAD, 1+CROP_PAD]；
+     * 抹除/搬移仍夹在 0~1（笔迹和搬移块不能出图片）。用当前手势类型区分，
+     * 而不是用 mode——onPointerDown 时 dragRef 还没建好，mode 才是准的，
+     * 所以额外接受一个 crop 显式开关。
+     */
+    const toNorm = useCallback((e: React.PointerEvent, crop = false): Pt => {
         const canvas = canvasRef.current;
         if (!canvas) return { x: 0, y: 0 };
         const r = canvas.getBoundingClientRect();
-        return {
-            x: clamp01((e.clientX - r.left) / Math.max(1, r.width)),
-            y: clamp01((e.clientY - r.top) / Math.max(1, r.height)),
+        const raw = {
+            x: (e.clientX - r.left) / Math.max(1, r.width),
+            y: (e.clientY - r.top) / Math.max(1, r.height),
         };
+        if (crop) {
+            return { x: clampCropCoord(raw.x), y: clampCropCoord(raw.y) };
+        }
+        return { x: clamp01(raw.x), y: clamp01(raw.y) };
     }, []);
 
     /* -------------------------------- 手势 -------------------------------- */
@@ -232,8 +265,8 @@ export function ImageEditor({
         if (!base || saving || busy) return;
         const canvas = canvasRef.current;
         if (!canvas) return;
-        canvas.setPointerCapture(e.pointerId);
-        const p = toNorm(e);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const p = toNorm(e, mode === "crop");
 
         if (mode === "crop") {
             // 四边/四角随时可抓（初始全图时把位就在画布边缘），框内平移、框外重画。
@@ -279,17 +312,19 @@ export function ImageEditor({
     const onPointerMove = (e: React.PointerEvent) => {
         const drag = dragRef.current;
         if (!drag) return;
-        const p = toNorm(e);
+        const isCropDrag = drag.kind === "crop-new" || drag.kind === "crop-move" || drag.kind === "crop-resize";
+        const p = toNorm(e, isCropDrag);
         const canvas = canvasRef.current;
         if (!canvas) return;
 
         if (drag.kind === "crop-new") {
-            const r = normalizeRect(drag.start, p);
-            setCropSel(isRectUsable(r) ? clampRect(r) : FULL_CROP);
+            // 裁剪框允许拖到图片外做留白，所以用 normalizeCropRect（不掐进 0~1）
+            const r = normalizeCropRect(drag.start, p);
+            setCropSel(isRectUsable(r) ? r : FULL_CROP);
             return;
         }
         if (drag.kind === "crop-move") {
-            setCropSel(moveRect(drag.rect, p.x - drag.start.x, p.y - drag.start.y));
+            setCropSel(moveCropRect(drag.rect, p.x - drag.start.x, p.y - drag.start.y));
             return;
         }
         if (drag.kind === "crop-resize") {
@@ -379,7 +414,7 @@ export function ImageEditor({
     /* ------------------------------- 工具动作 ------------------------------- */
     /** 当前裁剪框；全选时返回 null，表示没裁。屏幕上那个框直接就是这个值 */
     const cropRect = (): Rect | null => {
-        return isFullCrop(cropSel) ? null : clampRect(cropSel);
+        return isFullCrop(cropSel) ? null : clampCropRect(cropSel);
     };
 
     /**
@@ -388,10 +423,12 @@ export function ImageEditor({
      */
     const bakeThenCrop = (rect: Rect): HTMLCanvasElement | null => {
         if (!base) return null;
-        if (!ops.length) return cropCanvas(base, rect);
+        // 扩展出的留白用纸面色填充，避免和原图纸张颜色不一致
+        const paper = paperRef.current || "#ffffff";
+        if (!ops.length) return cropCanvas(base, rect, paper);
         const merged = createCanvas(base.width, base.height);
         renderTo(base, ops, merged);
-        return cropCanvas(merged, rect);
+        return cropCanvas(merged, rect, paper);
     };
 
     const applyCrop = () => {
@@ -570,21 +607,34 @@ export function ImageEditor({
                     </div>
                 )}
 
-                {/* 三个工具共用同一张 canvas：显示尺寸、坐标换算、导出落点完全一致 */}
+                {/* 三个工具共用同一张 canvas：显示尺寸、坐标换算、导出落点完全一致。
+                    事件绑在 stage（图片+留白）上，裁剪框被拖到留白区后手柄仍可抓。 */}
                 <div className="flex h-full w-full items-center justify-center">
-                    <div className="relative" style={{ lineHeight: 0 }}>
+                    <div
+                        ref={stageRef}
+                        className="relative touch-none"
+                        style={{ lineHeight: 0 }}
+                        onPointerDown={onPointerDown}
+                        onPointerMove={onPointerMove}
+                        onPointerUp={onPointerUp}
+                        onPointerCancel={onPointerUp}
+                    >
                         <canvas
                             ref={canvasRef}
-                            onPointerDown={onPointerDown}
-                            onPointerMove={onPointerMove}
-                            onPointerUp={onPointerUp}
-                            onPointerCancel={onPointerUp}
-                            className="touch-none rounded-sm bg-white"
+                            className="absolute touch-none rounded-sm bg-white"
                         />
+                        {/* 裁剪模式：用虚线勾勒可扩展的留白区，让用户知道框能拖出去 */}
+                        {mode === "crop" && !loading && !error && base && (
+                            <div
+                                className="pointer-events-none absolute inset-0 rounded-sm border border-dashed border-white/15"
+                            />
+                        )}
                         {/* 搬移选区：框线用手柄画在 DOM 层，比画进 canvas 清晰 */}
                         {mode === "move" && sel && <MoveOverlay sel={sel} />}
-                        {/* 裁剪框：纯展示，手势全在下层 canvas，避免 DOM 层抢走 touch 事件 */}
-                        {mode === "crop" && !loading && !error && base && <CropOverlay rect={cropSel} />}
+                        {/* 裁剪框：纯展示，手势全在下层 stage，避免 DOM 层抢走 touch 事件 */}
+                        {mode === "crop" && !loading && !error && base && (
+                            <CropOverlay rect={cropSel} pad={CROP_PAD} />
+                        )}
                     </div>
                 </div>
             </div>
@@ -606,7 +656,7 @@ export function ImageEditor({
                 <div className="flex h-10 items-center justify-center gap-3 px-3 text-[11px] text-white/60">
                     {mode === "crop" && (
                         <>
-                            <span className="min-w-0 truncate">拖四边或四角调整取景，框内可整体拖动；框外按下重新框选</span>
+                            <span className="min-w-0 truncate">拖四边/四角取景；往虚线留白区拖可向外扩白边，或点「四周留白」</span>
                             {cropCount > 0 && (
                                 <button
                                     type="button"
@@ -678,6 +728,25 @@ export function ImageEditor({
                             >
                                 <RotateCcw className="h-5 w-5" />
                                 全图
+                            </button>
+                            <button
+                                type="button"
+                                title="把框整体向四周扩一圈留白"
+                                onClick={() => {
+                                    // 一键四周留白：全图时先转成满框，再各方向外扩 0.15
+                                    const base = isFullCrop(cropSel) ? FULL_CROP : cropSel;
+                                    const step = 0.15;
+                                    setCropSel(clampCropRect({
+                                        x: base.x - step,
+                                        y: base.y - step,
+                                        w: base.w + 2 * step,
+                                        h: base.h + 2 * step,
+                                    }));
+                                }}
+                                className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] text-white/70"
+                            >
+                                <Expand className="h-5 w-5" />
+                                四周留白
                             </button>
                             <button
                                 type="button"
@@ -777,8 +846,13 @@ function ToolButton({
     );
 }
 
-/** 裁剪框 + 8 个把位（纯展示，事件交给下层 canvas） */
-function CropOverlay({ rect }: { rect: Rect }) {
+/**
+ * 裁剪框 + 8 个把位（纯展示，事件交给下层 stage）。
+ * rect 坐标是相对「图片本体」的（可为负 / >1），这里换算到含留白的 stage：
+ * stage 每边比本体多 pad，故坐标先加 pad 再除以 span(1+2pad)。
+ */
+function CropOverlay({ rect, pad }: { rect: Rect; pad: number }) {
+    const span = 1 + 2 * pad;
     const pos: Record<CropHandle, React.CSSProperties> = {
         nw: { left: 0, top: 0, transform: "translate(-50%,-50%)" },
         n: { left: "50%", top: 0, transform: "translate(-50%,-50%)" },
@@ -793,10 +867,10 @@ function CropOverlay({ rect }: { rect: Rect }) {
         <div
             className="pointer-events-none absolute border-2 border-blue-400"
             style={{
-                left: `${rect.x * 100}%`,
-                top: `${rect.y * 100}%`,
-                width: `${rect.w * 100}%`,
-                height: `${rect.h * 100}%`,
+                left: `${((pad + rect.x) / span) * 100}%`,
+                top: `${((pad + rect.y) / span) * 100}%`,
+                width: `${(rect.w / span) * 100}%`,
+                height: `${(rect.h / span) * 100}%`,
                 // 框外压暗，一眼看清取景范围；溢出部分由外层 overflow-hidden 裁掉
                 boxShadow: "0 0 0 9999px rgba(0,0,0,0.45)",
             }}

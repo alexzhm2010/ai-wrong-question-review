@@ -219,8 +219,53 @@ export function summarize(ops: EditOp[]): { erase: number; move: number } {
 /** 全图（还没裁） */
 export const FULL_CROP: Rect = { x: 0, y: 0, w: 1, h: 1 };
 
+/**
+ * 裁剪框相对原图最多能向外扩多少（按图片宽/高的比例）。
+ *
+ * 允许把裁剪框拖到图片外，导出时四周补纸色留白——学生常需要在题目旁留空写步骤。
+ * 但不能无限扩：单边上界 30% 足够写批注，又不会让导出画布暴涨到内存/体积兜底
+ * 都压不住。裁剪坐标合法区间 [-CROP_PAD, 1 + CROP_PAD]。
+ */
+export const CROP_PAD = 0.3;
+
 export function isFullCrop(r: Rect): boolean {
-    return r.x <= 0.001 && r.y <= 0.001 && r.w >= 0.999 && r.h >= 0.999;
+    // 上下界都卡：向外扩展的框（x=-0.1,w=1.2）不能被误判成"没裁"
+    return r.x >= -0.001 && r.x <= 0.001 && r.y >= -0.001 && r.y <= 0.001
+        && r.w >= 0.999 && r.w <= 1.001 && r.h >= 0.999 && r.h <= 1.001;
+}
+
+/** 裁剪坐标夹到 [-CROP_PAD, 1+CROP_PAD]；非有限值退回 0 */
+export function clampCropCoord(n: number): number {
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(-CROP_PAD, Math.min(1 + CROP_PAD, n));
+}
+
+/** 裁剪矩形夹到扩展画布内，并保证尺寸不小于最小可操作尺寸 */
+export function clampCropRect(r: Rect): Rect {
+    const lo = -CROP_PAD;
+    const hi = 1 + CROP_PAD;
+    const span = hi - lo;
+    const w = Math.min(span, Math.max(MIN_RECT, Number.isFinite(r.w) ? r.w : 1));
+    const h = Math.min(span, Math.max(MIN_RECT, Number.isFinite(r.h) ? r.h : 1));
+    return {
+        w,
+        h,
+        x: Math.min(hi - w, Math.max(lo, clampCropCoord(r.x))),
+        y: Math.min(hi - h, Math.max(lo, clampCropCoord(r.y))),
+    };
+}
+
+/**
+ * 裁剪框专用：归一化 → 像素。与 rectToPixels 的区别是不把坐标掐进 0~1，
+ * 因为裁剪框允许超出图片（负 x/y、w/h 超过画布），超出的部分导出时补留白。
+ */
+export function cropRectToPixels(r: Rect, width: number, height: number) {
+    return {
+        x: Math.round(r.x * width),
+        y: Math.round(r.y * height),
+        w: Math.max(1, Math.round(r.w * width)),
+        h: Math.max(1, Math.round(r.h * height)),
+    };
 }
 
 /** 裁剪框的 8 个把位：四角 + 四边中点 */
@@ -259,8 +304,9 @@ export function hitCropHandle(r: Rect, p: Pt, tolerance = 0.03): CropHandle | nu
  * 上边之上时自动翻转，不会产出负宽高。
  */
 export function resizeCropRect(r: Rect, handle: CropHandle, pointer: Pt): Rect {
-    const px = clamp01(pointer.x);
-    const py = clamp01(pointer.y);
+    // 与搬移不同：这里允许把边拖到图片外（负值 / >1），做四周留白
+    const px = clampCropCoord(pointer.x);
+    const py = clampCropCoord(pointer.y);
     const left0 = r.x, top0 = r.y;
     const right0 = r.x + r.w, bottom0 = r.y + r.h;
 
@@ -271,5 +317,22 @@ export function resizeCropRect(r: Rect, handle: CropHandle, pointer: Pt): Rect {
 
     const x1 = Math.min(left, right), x2 = Math.max(left, right);
     const y1 = Math.min(top, bottom), y2 = Math.max(top, bottom);
-    return clampRect({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+    return clampCropRect({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+}
+
+/** 裁剪框平移，允许移出图片边界（受 CROP_PAD 约束） */
+export function moveCropRect(r: Rect, dx: number, dy: number): Rect {
+    return clampCropRect({ ...r, x: r.x + dx, y: r.y + dy });
+}
+
+/**
+ * 裁剪模式的框选：与 normalizeRect 一样支持反向拖，但指针允许落在图片外。
+ * 不复用 clamp01 —— 那个会把留白区掐掉。
+ */
+export function normalizeCropRect(a: Pt, b: Pt): Rect {
+    const x1 = clampCropCoord(Math.min(a.x, b.x));
+    const y1 = clampCropCoord(Math.min(a.y, b.y));
+    const x2 = clampCropCoord(Math.max(a.x, b.x));
+    const y2 = clampCropCoord(Math.max(a.y, b.y));
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
 }
