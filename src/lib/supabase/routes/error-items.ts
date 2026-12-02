@@ -489,6 +489,28 @@ export async function handleErrorItems(ctx: RouteContext): Promise<Response | nu
     }
     return json({ success: true, id });
   }
+  /**
+   * 分片保存题目原图（POST RPC）。
+   * 华为 ArkWeb 对单次大 body 请求抛「Failed to fetch」，前端降级为分片逐片上传；
+   * 每片写入临时表，服务端收齐后拼接落库、清理分片。归属校验在函数内用 auth.uid()。
+   */
+  if (action === "save-image-chunk" && ctx.method === "POST") {
+    const uploadId = ctx.body?.uploadId;
+    const chunk = ctx.body?.chunk;
+    const seq = Number(ctx.body?.seq);
+    const total = Number(ctx.body?.total);
+    if (typeof uploadId !== "string" || !uploadId || typeof chunk !== "string" || !chunk) {
+      return apiError(400, "uploadId and chunk are required");
+    }
+    const result = await rpc<{ ok: boolean; done?: boolean; error?: string }>(
+      "save_error_image_chunk",
+      { p_id: id, p_upload_id: uploadId, p_seq: seq, p_total: total, p_chunk: chunk },
+    );
+    if (!result?.ok) {
+      return apiError(400, result?.error || "Chunk rejected");
+    }
+    return json(result);
+  }
   if (action === "attempt" && ctx.method === "POST") {
     const result = String(ctx.body?.result || "");
     if (!["correct", "wrong", "skip"].includes(result)) {

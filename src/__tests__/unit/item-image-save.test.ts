@@ -29,6 +29,16 @@ describe("详情页编辑图片保存 - 超时与错误透出", () => {
         expect(chunk).toContain("image: ref");
     });
 
+    it("单次 POST 失败时自动降级分片上传（saveImageInChunks）", () => {
+        const chunk = page.slice(
+            page.indexOf("const saveOriginalImage"),
+            page.indexOf("// --- Question Handlers ---"),
+        );
+        expect(chunk).toContain("catch (primaryErr)");
+        expect(chunk).toContain("saveImageInChunks(item.id, ref)");
+        expect(chunk).toContain("falling back to chunks");
+    });
+
     it("catch 里按 ApiError 状态码区分超时与服务端错误", () => {
         expect(page).toContain("import { apiClient, ApiError }");
         expect(page).toContain("err instanceof ApiError");

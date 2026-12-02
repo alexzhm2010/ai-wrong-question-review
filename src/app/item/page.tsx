@@ -401,20 +401,43 @@ export default function ErrorDetailPage() {
     const [mistakeAnalysisInput, setMistakeAnalysisInput] = useState("");
     const [mistakeStatusInput, setMistakeStatusInput] = useState("unknown");
 
+    /** 分片上传：每片控制在 CHUNK 字符内，绕开华为 ArkWeb 对单次大 body 的阈值限制 */
+    const CHUNK_CHARS = 40_000;
+    const saveImageInChunks = async (id: string, ref: string) => {
+        const uploadId = `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+        const total = Math.max(1, Math.ceil(ref.length / CHUNK_CHARS));
+        for (let seq = 0; seq < total; seq++) {
+            const chunk = ref.slice(seq * CHUNK_CHARS, (seq + 1) * CHUNK_CHARS);
+            const res = await apiClient.post<{ ok: boolean; done?: boolean; error?: string }>(
+                `/api/error-items/${id}/save-image-chunk`,
+                { uploadId, seq, total, chunk },
+                { timeout: 60_000 },
+            );
+            if (!res?.ok) throw new Error(`CHUNK_${seq}_FAILED: ${res?.error || "unknown"}`);
+        }
+    };
+
     /** 换原图/编辑保存：只写 originalImageUrl，题干/答案/解析一律不动 */
     const saveOriginalImage = async (dataUrl: string) => {
         if (!item) return;
         const previous = item.originalImageUrl;
         const ref = await putImage(dataUrl, { role: "question", ownerId: item.id });
-        // 华为 ArkWeb 上 PATCH 写大图会抛「Failed to fetch」（日志确认，图片仅 324KB），
-        // 而 POST（与试卷提交同机制）正常。改走 POST RPC：函数内部用 auth.uid() 校验归属，
-        // 只更新 originalImageUrl/updatedAt，彻底绕开 PATCH + 大响应体。
-        // 仍放宽到 3 分钟，让大图在慢网下有机会传完。
-        await apiClient.post(
-            `/api/error-items/${item.id}/save-image`,
-            { image: ref },
-            { timeout: 180_000 },
-        );
+        try {
+            // 先试单次 POST（快，夸克/桌面一次成功）。
+            await apiClient.post(
+                `/api/error-items/${item.id}/save-image`,
+                { image: ref },
+                { timeout: 180_000 },
+            );
+        } catch (primaryErr) {
+            // 华为 ArkWeb 对大 body 单次请求抛「Failed to fetch」：自动降级分片上传。
+            // 分片每片 4 万字符，远低于阈值；服务端收齐后拼接落库（幂等，重复写同一张图无害）。
+            frontendLogger.warn("item/image-save", "single POST failed, falling back to chunks", {
+                errMsg: primaryErr instanceof Error ? primaryErr.message.slice(0, 200) : "",
+                dlSize: ref.length,
+            });
+            await saveImageInChunks(item.id, ref);
+        }
         // 旧图换下来就没用了；inline 下是空实现，换对象存储后才真的删
         if (previous && previous !== ref) void dropImages([previous]);
         setItem({ ...item, originalImageUrl: ref });
@@ -1120,7 +1143,8 @@ export default function ErrorDetailPage() {
                                 : (() => { try { return JSON.stringify(e.data).slice(0, 400); } catch { return ""; } })();
                         }
                         frontendLogger.error("item/image-save", "save failed", {
-                            appVer: "1.31.7",
+                            // 注意：升级版本时同步更新此标记，否则诊断日志的版本号会失真
+                            appVer: "1.31.9",
                             status: e?.status ?? 0,
                             errMsg: err instanceof Error ? err.message.slice(0, 200) : "",
                             responseBody: errBody,
