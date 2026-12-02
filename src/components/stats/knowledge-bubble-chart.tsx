@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { Printer } from "lucide-react";
 import { hardNavigate } from "@/lib/navigation";
 import type { StatsDashboardData } from "@/types/api";
 
@@ -78,6 +79,18 @@ function goToTag(t: Tag) {
   } else {
     hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
   }
+}
+
+/** 打印整簇未掌握题：合并簇内所有知识点 id 去重后生成一张卷 */
+function printClusterUnmastered(items: Tag[]) {
+  const ids = Array.from(new Set(items.flatMap((t) => t.itemIds || [])));
+  if (!ids.length) {
+    alert("这些知识点暂时没有可打印的题目编号");
+    return;
+  }
+  // 打印页内部按 40 分片请求图片，URL 可带较多 id；此处仅做去重与上限保护
+  if (ids.length > 400 && !confirm(`共 ${ids.length} 道题，数量较多，仍要一次生成打印卷吗？`)) return;
+  hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
 }
 
 /** 学科筛选项：全部 + 数据里实际出现的学科 */
@@ -408,7 +421,22 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
                 </button>
               ))}
             </div>
-            <div className="mt-1.5 border-t pt-1 text-[10px] text-muted-foreground">点某个知识点生成专项打印卷</div>
+            <div className="mt-1.5 border-t pt-1.5">
+              <div className="text-[10px] text-muted-foreground">
+                点某个知识点生成专项打印卷 · 或一次打印这一簇全部未掌握题
+              </div>
+              <button
+                type="button"
+                onClick={() => printClusterUnmastered(expandedCluster.items)}
+                className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-md bg-slate-900 px-2 py-1.5 text-[11px] font-medium text-white transition hover:bg-slate-700"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                打印全部未掌握
+                <span className="opacity-70">
+                  （{Array.from(new Set(expandedCluster.items.flatMap((t) => t.itemIds || []))).length} 题）
+                </span>
+              </button>
+            </div>
           </div>
         );
       })()}
