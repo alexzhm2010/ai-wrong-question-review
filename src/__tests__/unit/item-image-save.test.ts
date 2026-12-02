@@ -38,4 +38,22 @@ describe("详情页编辑图片保存 - 超时与错误透出", () => {
         const chunk = page.slice(page.indexOf("catch (err)"), page.indexOf("} finally"));
         expect(chunk).not.toContain("setImageEdit(null)");
     });
+
+    it("失败时静默上报真实错误体到 frontend_logs（含版本/状态/体积/UA）", () => {
+        expect(page).toContain("import { frontendLogger }");
+        expect(page).toContain('frontendLogger.error("item/image-save"');
+        // 从上报调用点往后取固定长度，避免依赖 } finally 的全文首个匹配
+        const chunk = page.slice(page.indexOf('frontendLogger.error("item/image-save"'), page.indexOf('frontendLogger.error("item/image-save"') + 900);
+        expect(chunk).toContain("appVer");
+        expect(chunk).toContain("status:");
+        expect(chunk).toContain("responseBody");
+        expect(chunk).toContain("dlSize");
+        expect(chunk).toContain("ua:");
+    });
+
+    it("无条件序列化完整 err.data（对象/字符串都覆盖），不再只取 message", () => {
+        const chunk = page.slice(page.indexOf("const dataMsg"), page.indexOf("const dataMsg") + 1200);
+        expect(chunk).toContain("JSON.stringify(err.data)");
+        expect(chunk).toContain("typeof err.data === \"string\"");
+    });
 });

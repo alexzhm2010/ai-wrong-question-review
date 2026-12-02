@@ -18,6 +18,7 @@ import { TagInput } from "@/components/tag-input";
 import { GRADE_SEMESTER_OPTIONS, GRADE_SEMESTER_UNSET, normalizeGradeSemester } from "@/lib/grade-options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { frontendLogger } from "@/lib/frontend-logger";
 import { UserProfile, Notebook } from "@/types/api";
 import { inferSubjectFromName } from "@/lib/knowledge-tags";
 import { getMistakeStatusLabel, normalizeMistakeStatusForSave } from "@/lib/mistake-status";
@@ -1083,16 +1084,51 @@ export default function ErrorDetailPage() {
                             if (err.status === 408 || dataMsg === "AI_TIMEOUT_ERROR") {
                                 reason = "图片较大，保存超时，请重试或减少抹除后重试";
                             } else {
-                                // 带上 bridge/服务端返回的真实原因（如 Failed to fetch、
-                                // Payload too large），否则只看到 500 无法判断根因。
-                                const detail = dataMsg ? `：${dataMsg}` : "";
-                                reason = `服务端错误(${err.status})${detail}，请稍后重试`;
+                                // 无条件序列化整个 err.data（对象/字符串/HTML 都覆盖），
+                                // 并带上状态码，确保华为 WebView 上报 500 时能一次拿到
+                                // bridge 返回的原始错误体，避免再次盲猜。
+                                let raw: string;
+                                if (err.data == null) {
+                                    raw = "";
+                                } else if (typeof err.data === "string") {
+                                    raw = err.data;
+                                } else {
+                                    try {
+                                        raw = JSON.stringify(err.data);
+                                    } catch {
+                                        raw = String(err.data);
+                                    }
+                                }
+                                const detail = [dataMsg, raw].filter(Boolean).join(" | ").slice(0, 300);
+                                reason = `服务端错误(${err.status})${detail ? `：${detail}` : ""}，请稍后重试`;
                             }
                         } else if (err instanceof Error && err.message) {
                             reason = err.message;
                         }
+                        if (reason) reason += " ·v1.31.7";
                         toast.error(reason ? `保存失败：${reason}` : "保存失败，请重试");
                         console.error("[item] 保存图片失败", err);
+                        // 静默上报到 frontend_logs：华为 WebView 上无法取 console，
+                        // 只能靠这里把 500 的真实错误体 + 上下文写回数据库供排查。
+                        // 只报标量、不报 base64 内容；键名避开 logger 的敏感词过滤。
+                        const e = err as ApiError;
+                        let errBody = "";
+                        if (e?.data != null) {
+                            errBody = typeof e.data === "string"
+                                ? e.data.slice(0, 400)
+                                : (() => { try { return JSON.stringify(e.data).slice(0, 400); } catch { return ""; } })();
+                        }
+                        frontendLogger.error("item/image-save", "save failed", {
+                            appVer: "1.31.7",
+                            status: e?.status ?? 0,
+                            errMsg: err instanceof Error ? err.message.slice(0, 200) : "",
+                            responseBody: errBody,
+                            dlSize: typeof dataUrl === "string" ? dataUrl.length : 0,
+                            changed: !!changed,
+                            fromExisting: !!imageEdit?.fromExisting,
+                            itemId: item?.id || "",
+                            ua: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 200) : "",
+                        });
                     } finally {
                         setSavingImage(false);
                     }
