@@ -21,13 +21,24 @@ const PH = H - M.top - M.bottom;
 const X_MID = 50;
 const Y_MID = 50;
 
-interface Node extends Tag {
-  ax: number; ay: number; x: number; y: number; r: number; color: string;
+/**
+ * 一簇 = 坐标与题量完全相同的一组知识点。
+ * 数据相同（四档数量一致）的知识点理论坐标完全重合，单个画会互相遮挡，
+ * 旧版用防重叠把它们推开造成「同数据却不同位置」的误读。现在合并为一簇：
+ * 位置严格落在真实坐标，标签显示「N 个知识点」，点击展开簇内列表。
+ */
+interface Cluster {
+  key: string;
+  items: Tag[];
+  ax: number; ay: number; x: number; y: number; r: number;
+  color: string;
   coverage: number;
 }
 
-/** 轻量的气泡防重叠：推开的位移有限，不破坏象限可读的位置语义 */
-function relax(nodes: Node[]) {
+type Ball = { ax: number; ay: number; x: number; y: number; r: number };
+
+/** 轻量的气泡防重叠：只用于不同坐标的簇，位移有限、不破坏象限语义 */
+function relax(nodes: Ball[]) {
   const left = M.left, right = M.left + PW, top = M.top, bottom = M.top + PH;
   for (let iter = 0; iter < 160; iter++) {
     for (let i = 0; i < nodes.length; i++) {
@@ -53,35 +64,67 @@ function relax(nodes: Node[]) {
   }
 }
 
+/** 数据完全相同的判定：四档数量一致（total/coverage/progress 均由四档派生） */
+function signatureOf(t: Tag): string {
+  return [t.newCount, t.weak, t.steady, t.mastered].join("|");
+}
+
+function goToTag(t: Tag) {
+  // 优先带精确题目 id：气泡显示几道，点进去就是几道，避免 tag 模糊匹配口径不一致。
+  // id 过多时 URL 会超长，退回 tag 查询（极端大知识点，打印页已按 knowledgePoints 覆盖）
+  const ids = t.itemIds || [];
+  if (ids.length && ids.length <= 120) {
+    hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
+  } else {
+    hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
+  }
+}
+
 export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowledgeMap"] }) {
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [tip, setTip] = useState<{ x: number; y: number; t: Node } | null>(null);
+  const [tip, setTip] = useState<{ x: number; y: number; c: Cluster } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const tags: Tag[] = useMemo(
     () => data.flatMap((g) => g.tags.map((t) => ({ ...t, subject: g.subject }))),
     [data],
   );
 
-  const { nodes, subjects, maxTotal, colorOf } = useMemo(() => {
+  const { clusters, subjects, colorOf } = useMemo(() => {
     const subjects = Array.from(new Set(tags.map((t) => t.subject))).sort();
     const colorOf = (s: string) => PALETTE[subjects.indexOf(s) % PALETTE.length];
     const maxTotal = Math.max(1, ...tags.map((t) => t.total));
+
     // 横轴=练习覆盖度（做过的题/总题），纵轴=掌握率；两轴都越高越好 → 右上=优势
     const coverageOf = (t: Tag) => t.total > 0 ? ((t.total - t.newCount) / t.total) * 100 : 0;
     const xOf = (v: number) => M.left + (Math.max(0, Math.min(100, v)) / 100) * PW;
     const yOf = (v: number) => M.top + PH - (Math.max(0, Math.min(100, v)) / 100) * PH;
-    const nodes: Node[] = tags.map((t) => {
-      const coverage = coverageOf(t);
+
+    // 按四档数据签名分组：数据完全相同的知识点合并为一簇
+    const groups = new Map<string, Tag[]>();
+    for (const t of tags) {
+      const k = signatureOf(t);
+      const arr = groups.get(k) || [];
+      arr.push(t);
+      groups.set(k, arr);
+    }
+
+    let clusters: Cluster[] = Array.from(groups.entries()).map(([key, items]) => {
+      const rep = items[0];
+      const coverage = coverageOf(rep);
       const ax = xOf(coverage);
-      const ay = yOf(t.progress);
-      const r = 11 + (Math.sqrt(t.total) / Math.sqrt(maxTotal)) * 25;
-      return { ...t, coverage, ax, ay, x: ax, y: ay, r, color: colorOf(t.subject) };
+      const ay = yOf(rep.progress);
+      // 半径按簇内总题量，但设上限避免多题合并后气泡过大压住整张图
+      const sumTotal = items.reduce((s, t) => s + t.total, 0);
+      const r = Math.min(52, 11 + (Math.sqrt(sumTotal) / Math.sqrt(maxTotal)) * 25);
+      return { key, items, ax, ay, x: ax, y: ay, r, color: colorOf(rep.subject), coverage };
     });
-    // 大泡先画、小泡后画，小泡在上层不易被完全盖住
-    nodes.sort((a, b) => b.r - a.r);
-    relax(nodes);
-    return { nodes, subjects, maxTotal, colorOf };
+
+    // 大簇先画、小簇后画，小簇在上层不易被完全盖住
+    clusters.sort((a, b) => b.r - a.r);
+    relax(clusters);
+    return { clusters, subjects, colorOf };
   }, [tags]);
 
   const xTicks = [0, 25, 50, 75, 100];
@@ -89,25 +132,35 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
   const xMid = M.left + (X_MID / 100) * PW;
   const yMid = M.top + PH - (Y_MID / 100) * PH;
 
-  const moveTip = (e: React.MouseEvent, t: Node) => {
+  const moveTip = (e: React.MouseEvent, c: Cluster) => {
     const rect = wrapRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setTip({
-      x: e.clientX - rect.left + 14,
-      y: e.clientY - rect.top + 14,
-      t,
-    });
+    setTip({ x: e.clientX - rect.left + 14, y: e.clientY - rect.top + 14, c });
   };
 
+  const onBubbleClick = (c: Cluster) => {
+    if (c.items.length > 1) {
+      // 多气泡簇：展开就近列表；再点一次收起
+      setExpanded((cur) => (cur === c.key ? null : c.key));
+      setTip(null);
+    } else {
+      setExpanded(null);
+      goToTag(c.items[0]);
+    }
+  };
+
+  const expandedCluster = expanded ? clusters.find((c) => c.key === expanded) : null;
+
   return (
-    <div className="space-y-3">
+    <div className="relative space-y-3">
       <div ref={wrapRef} className="relative overflow-hidden rounded-xl border bg-card">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           width="100%"
           preserveAspectRatio="xMidYMid meet"
           role="img"
-          aria-label="知识点掌握四象限气泡图，横轴练习覆盖度，纵轴掌握率，越往右上越有优势，气泡大小代表题量"
+          aria-label="知识点掌握四象限气泡图，横轴练习覆盖度，纵轴掌握率，越往右上越有优势，气泡大小代表题量，数据相同的知识点合并为一簇"
+          onClick={() => setExpanded(null)}
         >
           {/* 四象限底色：越往右上越好。左上=一点就通(蓝) 右上=优势(绿) 左下=待启动(红) 右下=顽固攻坚(黄) */}
           <rect x={M.left} y={M.top} width={xMid - M.left} height={yMid - M.top} fill="#eff6ff" />
@@ -177,73 +230,135 @@ export function KnowledgeBubbleChart({ data }: { data: StatsDashboardData["knowl
           <text x={M.left + PW / 2} y={H - 12} textAnchor="middle" fontSize={12} className="fill-muted-foreground">练习覆盖度 → 越靠右练得越多</text>
           <text x={16} y={M.top + PH / 2} textAnchor="middle" fontSize={12} className="fill-muted-foreground" transform={`rotate(-90 16 ${M.top + PH / 2})`}>掌握率 → 越靠上越熟</text>
 
-          {/* 气泡 */}
-          {nodes.map((t) => (
-            <g
-              key={t.name}
-              className="cursor-pointer transition-opacity"
-              style={{ opacity: hover && hover !== t.name ? 0.45 : 1 }}
-              onClick={() => {
-                // 优先带精确题目 id：气泡显示几道，点进去就是几道，避免 tag 模糊匹配口径不一致。
-                // id 过多时 URL 会超长，退回 tag 查询（极端大知识点，打印页已按 knowledgePoints 覆盖）
-                const ids = t.itemIds || [];
-                if (ids.length && ids.length <= 120) {
-                  hardNavigate(`/print-preview?ids=${encodeURIComponent(ids.join(","))}`);
-                } else {
-                  hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`);
-                }
-              }}
-              onMouseMove={(e) => { moveTip(e, t); setHover(t.name); }}
-              onMouseLeave={() => { setTip(null); setHover(null); }}
-            >
-              <circle
-                cx={t.x} cy={t.y}
-                r={hover === t.name ? t.r + 2 : t.r}
-                fill={t.color} fillOpacity={0.85}
-                stroke="#fff" strokeWidth={2}
-                className="transition-all"
-              />
-              {t.r >= 25 && (
-                <text
-                  x={t.x} y={t.y + 4}
-                  textAnchor="middle"
-                  fontSize={t.r >= 32 ? 11 : 9.5}
-                  fill="#fff"
-                  fontWeight={600}
-                  pointerEvents="none"
-                >
-                  {t.name.length > 5 ? t.name.slice(0, 4) + "…" : t.name}
-                </text>
-              )}
-            </g>
-          ))}
+          {/* 气泡簇 */}
+          {clusters.map((c) => {
+            const isMulti = c.items.length > 1;
+            const isOpen = expanded === c.key;
+            return (
+              <g
+                key={c.key}
+                className="cursor-pointer transition-opacity"
+                style={{ opacity: hover && hover !== c.key ? 0.45 : 1 }}
+                onClick={(e) => { e.stopPropagation(); onBubbleClick(c); }}
+                onMouseMove={(e) => { moveTip(e, c); setHover(c.key); }}
+                onMouseLeave={() => { setTip(null); setHover(null); }}
+              >
+                <circle
+                  cx={c.x} cy={c.y}
+                  r={hover === c.key ? c.r + 2 : c.r}
+                  fill={c.color} fillOpacity={0.85}
+                  stroke={isOpen ? "#1e293b" : "#fff"} strokeWidth={isOpen ? 3 : 2}
+                  className="transition-all"
+                />
+                {c.r >= 25 && (
+                  <text
+                    x={c.x} y={c.y + 4}
+                    textAnchor="middle"
+                    fontSize={c.r >= 32 ? 11 : 9.5}
+                    fill="#fff"
+                    fontWeight={600}
+                    pointerEvents="none"
+                  >
+                    {isMulti
+                      ? `${c.items.length} 个知识点`
+                      : (c.items[0].name.length > 5 ? c.items[0].name.slice(0, 4) + "…" : c.items[0].name)}
+                  </text>
+                )}
+              </g>
+            );
+          })}
         </svg>
 
-        {tip && (
+        {tip && !expandedCluster && (
           <div
-            className="pointer-events-none absolute z-10 w-52 rounded-lg border bg-popover p-2.5 text-xs shadow-xl"
+            className="pointer-events-none absolute z-10 w-56 rounded-lg border bg-popover p-2.5 text-xs shadow-xl"
             style={{
-              left: Math.min(tip.x, (wrapRef.current?.clientWidth ?? W) - 220),
+              left: Math.min(tip.x, (wrapRef.current?.clientWidth ?? W) - 232),
               top: tip.y,
             }}
           >
+            {tip.c.items.length > 1 && (
+              <div className="mb-1.5 rounded bg-amber-50 px-1.5 py-1 text-[10px] font-medium text-amber-700">
+                {tip.c.items.length} 个知识点数据相同，合并为一簇 · 点击展开
+              </div>
+            )}
             <div className="flex items-center gap-1.5 font-semibold">
-              <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: tip.t.color }} />
-              <span className="truncate">{tip.t.name}</span>
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: tip.c.color }} />
+              <span className="truncate">
+                {tip.c.items.length > 1
+                  ? tip.c.items.map((t) => t.name).slice(0, 3).join("、") + (tip.c.items.length > 3 ? ` 等${tip.c.items.length}个` : "")
+                  : tip.c.items[0].name}
+              </span>
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
-              {tip.t.subject} · 共 {tip.t.total} 题 · 已练 {Math.round(tip.t.coverage)}% · 掌握 {Math.round(tip.t.progress)}%
+              {tip.c.items[0].subject} · 共 {tip.c.items[0].total} 题 · 已练 {Math.round(tip.c.coverage)}% · 掌握 {Math.round(tip.c.items[0].progress)}%
             </div>
             <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px]">
-              <span className="text-slate-500">未做 {tip.t.newCount}</span>
-              <span className="text-red-600">待攻克 {tip.t.weak}</span>
-              <span className="text-amber-600">会过又忘了 {tip.t.steady}</span>
-              <span className="text-green-600">已掌握 {tip.t.mastered}</span>
+              <span className="text-slate-500">未做 {tip.c.items[0].newCount}</span>
+              <span className="text-red-600">待攻克 {tip.c.items[0].weak}</span>
+              <span className="text-amber-600">会过又忘了 {tip.c.items[0].steady}</span>
+              <span className="text-green-600">已掌握 {tip.c.items[0].mastered}</span>
             </div>
-            <div className="mt-1.5 border-t pt-1 text-[10px] text-muted-foreground">点击生成专项打印卷</div>
+            <div className="mt-1.5 border-t pt-1 text-[10px] text-muted-foreground">
+              {tip.c.items.length > 1 ? "点击展开知识点列表" : "点击生成专项打印卷"}
+            </div>
           </div>
         )}
       </div>
+
+      {/* 簇展开列表：渲染在图表容器外，避免 overflow-hidden 裁剪；用 transform 就近定位 */}
+      {expandedCluster && (() => {
+        const rect = wrapRef.current?.getBoundingClientRect();
+        const scaleX = rect ? rect.width / W : 1;
+        const scaleY = rect ? rect.height / H : 1;
+        const px = expandedCluster.x * scaleX;
+        const py = expandedCluster.y * scaleY;
+        const openUp = py > (rect?.height ?? H) * 0.55;
+        const panelW = 244;
+        const left = Math.max(8, Math.min(px - panelW / 2, (rect?.width ?? W) - panelW - 8));
+        return (
+          <div
+            className="absolute z-20 rounded-lg border bg-popover p-2 shadow-2xl"
+            style={{
+              width: panelW,
+              left,
+              top: py,
+              transform: openUp ? "translateY(calc(-100% - 16px))" : "translateY(16px)",
+              maxHeight: openUp ? Math.max(140, py - 8) : undefined,
+              overflowY: "auto",
+            }}
+          >
+            <div className="mb-1.5 flex items-center justify-between border-b pb-1.5">
+              <span className="text-xs font-semibold">这一簇有 {expandedCluster.items.length} 个知识点</span>
+              <button
+                type="button"
+                className="rounded px-1.5 text-[11px] text-muted-foreground hover:bg-secondary"
+                onClick={() => setExpanded(null)}
+              >
+                收起
+              </button>
+            </div>
+            <div className="mb-1.5 text-[10px] text-muted-foreground">
+              数据相同：未做 {expandedCluster.items[0].newCount} · 待攻克 {expandedCluster.items[0].weak} · 会过又忘了 {expandedCluster.items[0].steady} · 已掌握 {expandedCluster.items[0].mastered}
+            </div>
+            <div className="max-h-56 space-y-0.5 overflow-y-auto">
+              {expandedCluster.items.map((t) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  onClick={() => goToTag(t)}
+                  className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs hover:bg-secondary"
+                >
+                  <span className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: colorOf(t.subject) }} />
+                  <span className="min-w-0 flex-1 truncate">{t.name}</span>
+                  <span className="shrink-0 text-[10px] text-muted-foreground">{t.total} 题</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-1.5 border-t pt-1 text-[10px] text-muted-foreground">点某个知识点生成专项打印卷</div>
+          </div>
+        );
+      })()}
 
       {/* 学科配色图例 */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
