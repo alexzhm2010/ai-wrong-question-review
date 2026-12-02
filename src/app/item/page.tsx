@@ -406,12 +406,13 @@ export default function ErrorDetailPage() {
         if (!item) return;
         const previous = item.originalImageUrl;
         const ref = await putImage(dataUrl, { role: "question", ownerId: item.id });
-        // 编辑后的大图 base64 写库比普通文本慢得多：默认 60s 超时在华为
-        // WebView 上会先把请求 abort 掉，表现为「保存失败」。这里单独放宽到
-        // 3 分钟，让大图有机会传完；内联 base64 写入本就不该共享文本超时。
-        await apiClient.put(
-            `/api/error-items/${item.id}`,
-            { originalImageUrl: ref },
+        // 华为 ArkWeb 上 PATCH 写大图会抛「Failed to fetch」（日志确认，图片仅 324KB），
+        // 而 POST（与试卷提交同机制）正常。改走 POST RPC：函数内部用 auth.uid() 校验归属，
+        // 只更新 originalImageUrl/updatedAt，彻底绕开 PATCH + 大响应体。
+        // 仍放宽到 3 分钟，让大图在慢网下有机会传完。
+        await apiClient.post(
+            `/api/error-items/${item.id}/save-image`,
+            { image: ref },
             { timeout: 180_000 },
         );
         // 旧图换下来就没用了；inline 下是空实现，换对象存储后才真的删

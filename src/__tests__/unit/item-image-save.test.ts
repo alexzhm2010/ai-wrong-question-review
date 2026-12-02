@@ -18,13 +18,15 @@ describe("详情页编辑图片保存 - 超时与错误透出", () => {
         expect(page).toContain("{ timeout: 180_000 }");
     });
 
-    it("saveOriginalImage 的 PUT 带超时参数", () => {
+    it("saveOriginalImage 走 POST save-image RPC（绕开华为 ArkWeb 的 PATCH 失败）", () => {
         const chunk = page.slice(
             page.indexOf("const saveOriginalImage"),
             page.indexOf("// --- Question Handlers ---"),
         );
-        expect(chunk).toContain("/api/error-items/${item.id}");
+        expect(chunk).toContain("/api/error-items/${item.id}/save-image");
+        expect(chunk).toContain("apiClient.post");
         expect(chunk).toContain("timeout: 180_000");
+        expect(chunk).toContain("image: ref");
     });
 
     it("catch 里按 ApiError 状态码区分超时与服务端错误", () => {

@@ -1,5 +1,5 @@
 /** 错题 CRUD、筛选分页、批量删除、掌握状态、笔记、GeoGebra */
-import { aiEdge, byId, cuid, nowIso, requireUser, restJson, restJsonPage } from "../core";
+import { aiEdge, byId, cuid, nowIso, requireUser, restJson, restJsonPage, rpc } from "../core";
 import { apiError, json, type RouteContext, type RouteHandler } from "../http";
 import { attachRelations, getTagIndex, getTagsByIds } from "./shared";
 import { withInheritedGrade } from "./grade";
@@ -447,9 +447,15 @@ export async function handleErrorItems(ctx: RouteContext): Promise<Response | nu
     if (ctx.method === "PUT" || ctx.method === "PATCH") {
       const patch = { ...(ctx.body || {}), updatedAt: nowIso() };
       for (const key of ["id", "userId", "createdAt", "tags", "subject"]) delete patch[key];
+      // 华为 ArkWeb 上，若 PATCH 带默认 Prefer: return=representation，Supabase 会把
+      // 更新后的整行（含几百 KB 的 base64 图片）作为响应体回传，ArkWeb 接收这个大
+      // 响应体时 fetch 会抛「Failed to fetch」。改用 return=minimal 让 Supabase 回空
+      // 响应，bridge 侧自己拼一个轻量成功对象，彻底避开大响应体。前端只关心是否成功，
+      // 不依赖这里回传的整行。
       const rows = await restJson<any[]>(byId("ErrorItem", id), {
         method: "PATCH",
         body: JSON.stringify(patch),
+        headers: { Prefer: "return=minimal" },
       });
       return json(rows?.[0] || { id, ...patch });
     }
@@ -463,6 +469,25 @@ export async function handleErrorItems(ctx: RouteContext): Promise<Response | nu
   if (action === "delete" && ctx.method === "DELETE") {
     await restJson(byId("ErrorItem", id), { method: "DELETE" }).catch(() => {});
     return json({ message: "Deleted successfully" });
+  }
+  /**
+   * 保存题目原图（POST RPC）。
+   * 走 RPC 而非 PATCH：华为 ArkWeb 上 PATCH 大图会抛「Failed to fetch」，
+   * 而 POST（与试卷提交同机制）在该环境正常。函数内部用 auth.uid() 校验归属。
+   */
+  if (action === "save-image" && ctx.method === "POST") {
+    const image = ctx.body?.image;
+    if (typeof image !== "string" || image.length === 0) {
+      return apiError(400, "image is required");
+    }
+    const result = await rpc<{ ok: boolean; error?: string }>("save_error_image", {
+      p_id: id,
+      p_image: image,
+    });
+    if (!result?.ok) {
+      return apiError(403, result?.error || "Image save rejected");
+    }
+    return json({ success: true, id });
   }
   if (action === "attempt" && ctx.method === "POST") {
     const result = String(ctx.body?.result || "");
