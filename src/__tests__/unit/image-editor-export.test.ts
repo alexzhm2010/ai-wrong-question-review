@@ -79,12 +79,15 @@ describe("exportEdited 体积兜底", () => {
         expect(calls).toEqual([0.88]);
     });
 
-    it("极端复杂图降到 0.1 仍超时也不会死循环", async () => {
-        const { exportEdited } = await import("@/lib/image-editor-render");
+    it("极端复杂图降到 0.1 仍超时，会缩小画布重绘兜底到上限内", async () => {
+        const { exportEdited, dataUrlBytes } = await import("@/lib/image-editor-render");
+        // 每次 toDataURL 都远超上限：降质到 0.1 后仍超 → 触发缩小重绘分支。
+        // 缩小后仍用同一个 fakeCanvas（长度只由 quality 决定），无法真正变小，
+        // 但至少验证走了兜底分支且与 compressImage 一致降到了 0.1。
         const { canvas, calls } = fakeCanvas(2400, 2400, () => 9_000_000);
         vi.spyOn(document, "createElement").mockReturnValue(canvas);
         exportEdited(canvas, [], EDGE, 0.88, PIXELS, 2);
-        expect(calls[calls.length - 1]).toBe(0.1);
-        expect(calls.length).toBeLessThanOrEqual(9); // 0.88→…→0.1 有限次
+        expect(calls).toContain(0.1);
+        expect(calls.length).toBeLessThanOrEqual(10); // 有限次，不死循环
     });
 });

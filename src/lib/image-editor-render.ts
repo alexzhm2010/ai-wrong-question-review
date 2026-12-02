@@ -251,10 +251,28 @@ export function exportEdited(
     let currentQuality = quality;
     let url = out.toDataURL("image/jpeg", currentQuality);
     // 体积兜底：超限时降质量重编码（同一张 out 画布，只重编码不重绘）。
-    // 下限 0.1 与 compressImage 一致；极端复杂图即便到底仍超，也不再死循环。
+    // 下限 0.1 与 compressImage 一致。
     while (dataUrlBytes(url) > maxBytes && currentQuality > 0.1) {
         currentQuality = Math.max(0.1, Math.round((currentQuality - 0.1) * 10) / 10);
         url = out.toDataURL("image/jpeg", currentQuality);
+    }
+    // 终极兜底：降到最低质量仍超（极复杂整页图），按比例缩小画布再绘一次。
+    // 宁可略降清晰度也要把 data URL 压到上限内——写库 PATCH 的 body 超限会
+    // 在 WebView fetch 层直接失败（GET 却正常），表现为「保存失败」。
+    if (dataUrlBytes(url) > maxBytes) {
+        const shrink = Math.sqrt(maxBytes / dataUrlBytes(url)) * 0.95;
+        const sw = Math.max(1, Math.floor(targetW * shrink));
+        const sh = Math.max(1, Math.floor(targetH * shrink));
+        const small = createCanvas(sw, sh);
+        const sctx = small.getContext("2d");
+        if (sctx) {
+            sctx.fillStyle = "#ffffff";
+            sctx.fillRect(0, 0, sw, sh);
+            sctx.imageSmoothingEnabled = true;
+            sctx.imageSmoothingQuality = "high";
+            sctx.drawImage(out, 0, 0, sw, sh);
+            url = small.toDataURL("image/jpeg", 0.8);
+        }
     }
     return url;
 }

@@ -1083,7 +1083,10 @@ export default function ErrorDetailPage() {
                             if (err.status === 408 || dataMsg === "AI_TIMEOUT_ERROR") {
                                 reason = "图片较大，保存超时，请重试或减少抹除后重试";
                             } else {
-                                reason = `服务端错误(${err.status})，请稍后重试`;
+                                // 带上 bridge/服务端返回的真实原因（如 Failed to fetch、
+                                // Payload too large），否则只看到 500 无法判断根因。
+                                const detail = dataMsg ? `：${dataMsg}` : "";
+                                reason = `服务端错误(${err.status})${detail}，请稍后重试`;
                             }
                         } else if (err instanceof Error && err.message) {
                             reason = err.message;
