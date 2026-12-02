@@ -1,7 +1,7 @@
 {
-  "version": "1.31.8",
-  "releasedAt": "2026-12-02 11:18:00",
-  "notes": "根治详情页编辑大图在华为 ArkWeb(HuaweiBrowser/6.1) 上报「Failed to fetch」的问题。诊断日志确认：图片仅 324KB、GET/POST 均正常，唯独写图的 PATCH 在 ArkWeb 抛网络层 TypeError（含大响应体）。本版新增 save_error_image RPC（SECURITY DEFINER，用 auth.uid() 校验归属），写图改走 POST /api/error-items/:id/save-image，彻底绕开 PATCH；数据库迁移已执行，端到端验证 POST→RPC→写库返回 200 成功。",
+  "version": "1.31.9",
+  "releasedAt": "2026-12-02 11:39:00",
+  "notes": "根治华为浏览器编辑大图保存失败：诊断发现此前 POST RPC 仍报 Failed to fetch，根因是华为 ArkWeb 对单次大 body(324KB) 跨域请求的阈值限制（夸克/桌面标准 Chromium 正常）。本版在单次 POST 失败后自动降级为分片上传：每片 4 万字符逐片写入临时表，服务端收齐后拼接落库并清理，归属由 auth.uid() 校验。数据库分片表+RPC已执行，端到端验证 9 片全部 200、拼接完整、无残留。",
   "channel": "github-pages",
-  "buildTime": "2026-12-02T11:18:00+08:00"
+  "buildTime": "2026-12-02T11:39:00+08:00"
 }
