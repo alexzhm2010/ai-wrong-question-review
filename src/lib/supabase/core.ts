@@ -112,9 +112,13 @@ async function refreshSession(session: StaticSession): Promise<string> {
       if (latest && latest.refresh_token !== session.refresh_token) {
         return latest.access_token;
       }
-      // 只有 refresh token 明确失效（4xx）才登出；5xx 是服务端临时故障，保留会话
-      if (res.status === 400 || res.status === 401) clearSession();
-      return "";
+      // 只有 refresh token 明确失效（4xx）才登出；5xx 是服务端临时故障，
+      // 保留会话并继续用旧 token（JWT 刚过期 Supabase 仍有宽限），别退化成 anon key 导致 401。
+      if (res.status === 400 || res.status === 401) {
+        clearSession();
+        return "";
+      }
+      return session.access_token;
     }
     const data = await res.json();
     setSession({
@@ -125,8 +129,9 @@ async function refreshSession(session: StaticSession): Promise<string> {
     });
     return data.access_token as string;
   } catch {
-    // 弱网 / 请求中断 / 超时都不是会话失效，保留会话让下次重试
-    return "";
+    // 弱网 / 请求中断 / 超时都不是会话失效：保留会话，继续用旧 token。
+    // 空串会让 restRequest 退化成 anon key（必然 401），旧 token 反而能让页面正常加载。
+    return session.access_token;
   } finally {
     clearTimeout(timer);
   }
@@ -160,9 +165,12 @@ export async function ensureFreshToken(): Promise<string> {
   // 单靠 refreshSession 里的 controller.abort 不够。这里再 race 一个定时器，
   // 无论底层 fetch 怎样，都保证 singleton 锁在有限时间内释放——否则 status 卡在
   // loading、所有 API 请求卡在 accessToken()，整站数据层全崩。
+  // 硬超时返回旧 access_token（而非空串），让 restRequest 继续带有效会话请求，
+  // 不退化成 anon key 触发 401。
+  const fallbackToken = session.access_token;
   let hardTimer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<string>((resolve) => {
-    hardTimer = setTimeout(() => resolve(""), REFRESH_TIMEOUT_MS + 1500);
+    hardTimer = setTimeout(() => resolve(fallbackToken), REFRESH_TIMEOUT_MS + 1500);
   });
   refreshInFlight = Promise.race([doRefresh, timeout]).finally(() => {
     if (hardTimer) clearTimeout(hardTimer);

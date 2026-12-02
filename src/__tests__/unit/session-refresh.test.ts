@@ -62,7 +62,7 @@ describe('会话刷新', () => {
         expect(getSession()).not.toBeNull();
     });
 
-    it('弱网导致刷新请求抛错时保留会话，下次还能重试', async () => {
+    it('弱网导致刷新请求抛错时保留会话，继续用旧 token（不退化成 anon key）', async () => {
         setSession(expiredSession());
         vi.stubGlobal('fetch', vi.fn(async () => {
             throw new TypeError('Failed to fetch');
@@ -70,7 +70,8 @@ describe('会话刷新', () => {
 
         const token = await ensureFreshToken();
 
-        expect(token).toBe('');
+        // 旧 token 仍可用，避免 restRequest 退化成 anon key 导致 401
+        expect(token).toBe('old-access');
         expect(getSession()?.refresh_token).toBe('r1');
     });
 
@@ -102,8 +103,9 @@ describe('会话刷新', () => {
             // 过了硬超时（8s + 1.5s）必须返回，释放锁
             await vi.advanceTimersByTimeAsync(1_000);
             const token = await p;
-            expect(token).toBe('');
-            // 会话保留，未被误登出（弱网降级）
+            // 超时按弱网降级：继续用旧 token，页面能带着有效会话加载数据
+            expect(token).toBe('old-access');
+            // 会话保留，未被误登出
             expect(getSession()?.refresh_token).toBe('r1');
 
             // 锁已释放：再次调用能重新发起，不会复用旧的 pending Promise
