@@ -81,12 +81,28 @@ export function authUid(): string | null {
   }
 }
 
+/**
+ * refresh 请求硬超时（毫秒）。
+ *
+ * 华为 ArkWeb 上偶发 refresh_token 请求既不返回也不报错（fetch 永久 pending）。
+ * 之前这里没有超时：ensureFreshToken 的单例锁被永久占用，SessionProvider 的
+ * status 永远停在 loading，所有列表页卡在「正在加载中」；同时每个 API 请求
+ * 都在 await accessToken()，整个 App 数据层全部卡死。加超时后失败按弱网处理，
+ * 保留本地会话继续用旧 token 跑，页面能正常出内容。
+ */
+const REFRESH_TIMEOUT_MS = 8000;
+
 async function refreshSession(session: StaticSession): Promise<string> {
+  // AbortController：标准浏览器上能真正中断请求；ArkWeb 若忽略 abort，
+  // 还有下面 ensureFreshToken 里的 Promise.race 硬超时兜底。
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS);
   try {
     const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
       method: "POST",
       headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: session.refresh_token }),
+      signal: controller.signal,
     });
     if (!res.ok) {
       // Supabase 的 refresh token 是一次性轮换的。并发刷新时，后到的请求会拿到
@@ -109,8 +125,10 @@ async function refreshSession(session: StaticSession): Promise<string> {
     });
     return data.access_token as string;
   } catch {
-    // 弱网 / 请求中断不是会话失效，保留会话让下次重试
+    // 弱网 / 请求中断 / 超时都不是会话失效，保留会话让下次重试
     return "";
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -131,16 +149,25 @@ export async function ensureFreshToken(): Promise<string> {
   if (Date.now() < session.expires_at - 60_000) return session.access_token;
   if (refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = (async () => {
-    try {
-      // 等锁期间可能已经被别的调用刷新过，再确认一次
-      const latest = getSession();
-      if (latest && Date.now() < latest.expires_at - 60_000) return latest.access_token;
-      return await refreshSession(latest || session);
-    } finally {
-      refreshInFlight = null;
-    }
+  const doRefresh = (async () => {
+    // 等锁期间可能已经被别的调用刷新过，再确认一次
+    const latest = getSession();
+    if (latest && Date.now() < latest.expires_at - 60_000) return latest.access_token;
+    return refreshSession(latest || session);
   })();
+
+  // 硬超时兜底：ArkWeb 上 fetch 可能完全忽略 AbortSignal（请求既不返回也不 reject），
+  // 单靠 refreshSession 里的 controller.abort 不够。这里再 race 一个定时器，
+  // 无论底层 fetch 怎样，都保证 singleton 锁在有限时间内释放——否则 status 卡在
+  // loading、所有 API 请求卡在 accessToken()，整站数据层全崩。
+  let hardTimer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<string>((resolve) => {
+    hardTimer = setTimeout(() => resolve(""), REFRESH_TIMEOUT_MS + 1500);
+  });
+  refreshInFlight = Promise.race([doRefresh, timeout]).finally(() => {
+    if (hardTimer) clearTimeout(hardTimer);
+    refreshInFlight = null;
+  });
   return refreshInFlight;
 }
 

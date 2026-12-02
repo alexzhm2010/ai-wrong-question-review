@@ -83,4 +83,34 @@ describe('会话刷新', () => {
         expect(token).toBe('');
         expect(getSession()).toBeNull();
     });
+
+    it('华为 ArkWeb：fetch 永久 pending 时硬超时兜底返回，绝不卡死单例锁', async () => {
+        vi.useFakeTimers();
+        try {
+            setSession(expiredSession());
+            // 模拟 ArkWeb：请求发出后既不 resolve 也不 reject（连 abort 都不生效）
+            vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+
+            let settled = false;
+            const p = ensureFreshToken().then((v) => { settled = true; return v; });
+            await Promise.resolve();
+
+            // 9.5s 内不应 settle
+            await vi.advanceTimersByTimeAsync(9_000);
+            expect(settled).toBe(false);
+
+            // 过了硬超时（8s + 1.5s）必须返回，释放锁
+            await vi.advanceTimersByTimeAsync(1_000);
+            const token = await p;
+            expect(token).toBe('');
+            // 会话保留，未被误登出（弱网降级）
+            expect(getSession()?.refresh_token).toBe('r1');
+
+            // 锁已释放：再次调用能重新发起，不会复用旧的 pending Promise
+            const p2 = ensureFreshToken();
+            expect(p2).not.toBe(p);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

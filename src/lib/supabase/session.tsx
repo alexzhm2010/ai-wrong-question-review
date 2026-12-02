@@ -59,8 +59,14 @@ async function refreshToken(): Promise<boolean> {
   // 交给 core 的单例刷新锁处理：SessionProvider 与首屏 API 请求不会再各刷各的，
   // 避免 refresh token 被并发轮换后互相踢下线。
   if (!getSession()) return false;
-  const token = await ensureFreshToken();
-  return Boolean(token);
+  /**
+   * 最后一道防线：即便 core 层因浏览器兼容问题卡住，也绝不让 status 停在 loading。
+   * 10s 仍未刷新成功就按「弱网失败」处理返回 false；update() 会看到本地 session
+   * 还在，继续当作已登录。华为 ArkWeb 上 refresh 请求无超时会永久 pending，
+   * 这是页面卡在「正在加载中/正在排卷子」的根因。
+   */
+  const hardTimeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 10_000));
+  return Promise.race([ensureFreshToken().then(Boolean), hardTimeout]);
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {

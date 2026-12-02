@@ -1,7 +1,7 @@
 {
-  "version": "1.31.9",
-  "releasedAt": "2026-12-02 11:39:00",
-  "notes": "根治华为浏览器编辑大图保存失败：诊断发现此前 POST RPC 仍报 Failed to fetch，根因是华为 ArkWeb 对单次大 body(324KB) 跨域请求的阈值限制（夸克/桌面标准 Chromium 正常）。本版在单次 POST 失败后自动降级为分片上传：每片 4 万字符逐片写入临时表，服务端收齐后拼接落库并清理，归属由 auth.uid() 校验。数据库分片表+RPC已执行，端到端验证 9 片全部 200、拼接完整、无残留。",
+  "version": "1.32.1",
+  "releasedAt": "2026-12-02 13:50:00",
+  "notes": "紧急修复手机端多页卡在「正在加载中」：根因是华为 ArkWeb 下 refresh_token 请求偶发永久 pending（既不返回也不报错），导致 token 刷新单例锁被长期占用、SessionProvider 状态永远停在 loading，练习试卷/复习/错题本等所有依赖登录态的页面都无法加载。本版为 token 刷新加 8 秒硬超时（AbortController + Promise.race 双层兜底），超时按弱网处理并保留本地会话，页面继续用现有 token 加载。v1.32.0 裁剪框可上下左右扩展留白功能保留。",
   "channel": "github-pages",
-  "buildTime": "2026-12-02T11:39:00+08:00"
+  "buildTime": "2026-12-02T13:50:00+08:00"
 }
