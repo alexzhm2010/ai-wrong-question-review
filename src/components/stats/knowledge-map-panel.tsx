@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { hardNavigate } from "@/lib/navigation";
-import { GitBranch, LayoutGrid, ChevronDown, ChevronRight } from "lucide-react";
+import { GitBranch, CircleDot, ChevronDown, ChevronRight } from "lucide-react";
 import type { StatsDashboardData } from "@/types/api";
+import { KnowledgeBubbleChart } from "./knowledge-bubble-chart";
 
 type KnowledgeMap = StatsDashboardData["knowledgeMap"];
 type Tag = KnowledgeMap[number]["tags"][number];
@@ -57,13 +58,12 @@ function Legend() {
 }
 
 export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
-    const [view, setView] = useState<"tree" | "flat">("tree");
+    const [view, setView] = useState<"tree" | "bubble">("tree");
     const [openSubject, setOpenSubject] = useState<string | null>(null);
 
-    const allTags = data.flatMap((g) => g.tags.map((t) => ({ ...t, subject: g.subject })))
-        .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total);
+    const hasData = data.some((g) => g.tags.length > 0);
 
-    if (allTags.length === 0) {
+    if (!hasData) {
         return (
             <div className="rounded-xl border bg-card p-8 text-center text-sm text-muted-foreground">
                 还没有知识点统计数据。至少 2 道题关联同一知识点后，这里会显示掌握分布。
@@ -78,7 +78,7 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                 <div>
                     <h2 className="text-base font-bold">知识点掌握地图</h2>
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        每根条按掌握进度分层 · 点知识点直接生成专项打印卷
+                        气泡图看全局分布 · 树状看分科明细 · 点知识点直接生成专项打印卷
                     </p>
                 </div>
                 <div className="flex shrink-0 rounded-lg border bg-card p-0.5">
@@ -93,20 +93,19 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                     </button>
                     <button
                         type="button"
-                        onClick={() => setView("flat")}
+                        onClick={() => setView("bubble")}
                         className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
-                            view === "flat" ? "bg-slate-900 text-white" : "text-muted-foreground hover:bg-secondary"
+                            view === "bubble" ? "bg-slate-900 text-white" : "text-muted-foreground hover:bg-secondary"
                         }`}
                     >
-                        <LayoutGrid className="h-3.5 w-3.5" />平铺热力
+                        <CircleDot className="h-3.5 w-3.5" />气泡图
                     </button>
                 </div>
             </div>
 
-            <Legend />
-
             {view === "tree" ? (
                 <div className="space-y-2">
+                    <Legend />
                     {data.map((g) => {
                         const open = openSubject === g.subject;
                         return (
@@ -154,30 +153,7 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                     })}
                 </div>
             ) : (
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {allTags.map((t) => (
-                        <button
-                            key={t.name}
-                            type="button"
-                            onClick={() => hardNavigate(`/print-preview?tag=${encodeURIComponent(t.name)}`)}
-                            className="group rounded-xl border bg-card p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md"
-                        >
-                            <div className="flex items-start justify-between gap-2">
-                                <p className="min-w-0 flex-1 text-xs font-medium leading-snug group-hover:underline">{t.name}</p>
-                                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                                    推进 {Math.round(t.progress)}%
-                                </span>
-                            </div>
-                            <div className="mt-2"><StackBar t={t} /></div>
-                            <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                                <span>{t.subject}</span>
-                                <span className="tabular-nums">
-                                    未做 {t.newCount} · 待攻克 {t.weak} · 会过又忘了 {t.steady} · 已掌握 {t.mastered}
-                                </span>
-                            </div>
-                        </button>
-                    ))}
-                </div>
+                <KnowledgeBubbleChart data={data} />
             )}
         </div>
     );
