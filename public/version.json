@@ -1,7 +1,7 @@
 {
-  "version": "1.32.1",
-  "releasedAt": "2026-12-02 13:50:00",
-  "notes": "紧急修复手机端多页卡在「正在加载中」：根因是华为 ArkWeb 下 refresh_token 请求偶发永久 pending（既不返回也不报错），导致 token 刷新单例锁被长期占用、SessionProvider 状态永远停在 loading，练习试卷/复习/错题本等所有依赖登录态的页面都无法加载。本版为 token 刷新加 8 秒硬超时（AbortController + Promise.race 双层兜底），超时按弱网处理并保留本地会话，页面继续用现有 token 加载。v1.32.0 裁剪框可上下左右扩展留白功能保留。",
+  "version": "1.32.2",
+  "releasedAt": "2026-12-02 14:16:00",
+  "notes": "错题本科目内题目改为严格按导入时间倒序（越新越靠前）。此前同批导入的题目 createdAt 精确到同一毫秒，单靠 createdAt.desc 无法稳定区分先后、看起来顺序乱；本次服务端列表查询追加 id.desc 稳定次级键（后入库的 cuid 更大→排更前，对所有历史数据立即生效），批量导入时同批题目分配严格递增的毫秒级 createdAt，让导入时间字段本身可精确区分。",
   "channel": "github-pages",
-  "buildTime": "2026-12-02T13:50:00+08:00"
+  "buildTime": "2026-12-02T14:16:00+08:00"
 }

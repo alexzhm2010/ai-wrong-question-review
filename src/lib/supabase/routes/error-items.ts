@@ -168,7 +168,9 @@ async function handleFixed(ctx: RouteContext, sub: string): Promise<Response | n
 
     const params = new URLSearchParams();
     params.set("select", fields.join(","));
-    params.set("order", "createdAt.desc");
+    // 导入时间倒序（越新越靠前）。同批导入的题目 createdAt 常精确到同一毫秒，
+    // 追加 id.desc 作为稳定次级键：cuid 编码了创建先后，后入库的 id 更大 → 排更前。
+    params.set("order", "createdAt.desc,id.desc");
     params.set("limit", String(pageSize));
     params.set("offset", String((page - 1) * pageSize));
 
@@ -398,7 +400,7 @@ export async function handleErrorItems(ctx: RouteContext): Promise<Response | nu
       // 旧实现 select=* 把整库 7.6MB 原图拉回；列表路径一律走 list，这里只保留兼容
       return json(
         await restJson<any[]>(
-          `/ErrorItem?select=${LIST_FIELDS.join(",")}&order=createdAt.desc`,
+          `/ErrorItem?select=${LIST_FIELDS.join(",")}&order=createdAt.desc,id.desc`,
         ).catch(() => []),
       );
     }

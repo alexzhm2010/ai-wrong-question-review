@@ -477,6 +477,14 @@ const batchHandler: RouteHandler = async (ctx) => {
       const candidates: Candidate[] = [];
       const imageMissing: string[] = [];
       /**
+       * 导入时间排序：buildItem 内部用 nowIso()，同一批几十道题会在同一毫秒内
+       * 生成相同的 createdAt，列表页的 order=createdAt.desc 就无法区分先后，
+       * 看起来「没按导入时间排」。这里以批次入库时刻为基准，给每道题分配一个
+       * 严格递增的毫秒值（后入库 = 更新），让导入时间字段本身就能稳定排序。
+       */
+      let importSeq = 0;
+      const importBase = Date.now();
+      /**
        * 旧版三种「静默跳过」不改条目状态，条目会一直停在 done，
        * 于是哪怕用户点了「全部入库」，批次也永远停在 confirming 收不了尾。
        * 这里把「本次明确要求入库、但入不了」的条目主动标 discarded + 清原图，
@@ -514,6 +522,8 @@ const batchHandler: RouteHandler = async (ctx) => {
           gradeSemester: finalGrade,
           source: "batch",
         }, user.id);
+        // 同批严格递增的导入时间；i=0 基准，之后每道 +1ms，越后入库越新
+        row.createdAt = new Date(importBase + importSeq++).toISOString();
         candidates.push({ item, errorItemId: row.id, row, points, finalGrade });
       }
 
