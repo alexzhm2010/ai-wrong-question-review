@@ -1,7 +1,7 @@
 {
-  "version": "1.31.7",
-  "releasedAt": "2026-12-02 11:10:00",
-  "notes": "详情页编辑大图保存报「服务端错误(500)」诊断版：由于线上已是 1.31.6 且透出逻辑正确、SW 不缓存，但用户仍只看到笼统 500，说明 err.data 未解析出 message。本版改为无条件序列化完整错误体到提示（带 ·v1.31.7 版本标记），并把真实错误体/状态码/图片体积/UA 静默上报到 frontend_logs，供后台直接定位华为 WebView 的失败根因，用户无需截图。",
+  "version": "1.31.8",
+  "releasedAt": "2026-12-02 11:18:00",
+  "notes": "根治详情页编辑大图在华为 ArkWeb(HuaweiBrowser/6.1) 上报「Failed to fetch」的问题。诊断日志确认：图片仅 324KB、GET/POST 均正常，唯独写图的 PATCH 在 ArkWeb 抛网络层 TypeError（含大响应体）。本版新增 save_error_image RPC（SECURITY DEFINER，用 auth.uid() 校验归属），写图改走 POST /api/error-items/:id/save-image，彻底绕开 PATCH；数据库迁移已执行，端到端验证 POST→RPC→写库返回 200 成功。",
   "channel": "github-pages",
-  "buildTime": "2026-12-02T11:10:00+08:00"
+  "buildTime": "2026-12-02T11:18:00+08:00"
 }
