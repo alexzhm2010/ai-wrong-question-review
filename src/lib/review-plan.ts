@@ -2,8 +2,8 @@
  * 今日复习卷：从错题里挑「今天最该做」的一小批。
  *
  * 排序由「掌握得怎么样 + 多久没碰」决定，人话规则：
- *   1. 已经掌握的（连续答对 ≥2 次）——直接不进候选，除非后来又答错让 streak 归零；
- *   2. 掌握度越差越优先：待攻克 > 巩固中 > 未开始；
+ *   1. 已经掌握的（答对过、当前熟练度 ≥1）——直接不进候选，除非后来答错让熟练度退回 0；
+ *   2. 掌握度越差越优先：待攻克 > 会过又忘了 > 未开始；
  *   3. 越久没做越优先：距上次作答按 60 天线性计分，不再 30 天就封顶；
  *      从没做过的题另算「入库时长」分，且权重刻意低，避免新题挤掉真错题；
  *   4. 换一批时叠加 ±20 分抖动，保证分差大的题也能被换掉。
@@ -24,7 +24,7 @@
  *     到期前处于长冷却，不进今日卷；
  *   - 选题按「没做过 > 做错到期 > 做对到期」分层：优先补新题与真错题，
  *     只有这两类都不足以凑满一卷时，才用已到期（≥14 天）的做对题兜底；
- *   - 连续答对 ≥2 次的题仍按原规则永久移出（isMastered），不受本条影响。
+ *   - 已掌握（熟练度 ≥1）的题仍按原规则永久移出（isMastered），不受本条影响。
  *
  * 【到期错题保底（2026-11-26 新增）】
  *   仅靠分层优先级时，若「没做过」的新题数量就超过卷子容量，tier 1（做错到期）
@@ -198,9 +198,9 @@ export function reviewTier(item: ReviewCandidate, now: number = Date.now()): num
     return 0;
 }
 
-/** 连续答对 ≥2 次视为已掌握：不再进今日卷，答错后 streak 归零自动回归 */
+/** 答对过、当前熟练度 ≥1 即视为已掌握：不再进今日卷，答错退回 0 后自动回归 */
 export function isMastered(item: ReviewCandidate): boolean {
-    return Number(item.correctStreak || 0) >= 2;
+    return Number(item.correctStreak || 0) >= 1;
 }
 
 export function scoreItem(
@@ -220,13 +220,13 @@ export function scoreItem(
 
     let score = 0;
 
-    // ① 掌握度档位分：待攻克 > 巩固中 > 未开始。已掌握由 pickReview 硬排除，不在这里给分。
-    if (streak >= 2) {
-        score -= 200; // 双保险：即便直接调用 scoreItem，也已掌握的也沉到最底
-    } else if (streak === 1) {
-        score += 6; // 巩固中：刚答对一次，还差一次确认
-    } else if (attempts > 0) {
-        score += 24; // 待攻克：做过但还没连续答对两次，最该练
+    // ① 掌握度档位分：待攻克 > 会过又忘了 > 未开始。已掌握由 pickReview 硬排除，不在这里给分。
+    if (streak >= 1) {
+        score -= 200; // 双保险：即便直接调用 scoreItem，已掌握的也沉到最底
+    } else if (cc === 0 && attempts > 0) {
+        score += 24; // 待攻克：做过但从没答对过，最该练
+    } else if (cc > 0) {
+        score += 14; // 会过又忘了：曾答对但熟练度退回 0，需要重新巩固
     } else {
         score += 4; // 未开始：入库后一次都没做过
     }
@@ -249,8 +249,8 @@ export function scoreItem(
     if (item.lastResult === "correct") score -= 6;
 
     let reason: string;
-    if (streak >= 2) {
-        reason = "最近连续答对 2 次，已掌握";
+    if (streak >= 1) {
+        reason = "最近答对过，已掌握";
     } else if (item.lastResult === "skip") {
         // 上次是「未做/跳过」：只留痕、不计对错，提醒补做而不是说"入库没做"
         reason = daysSince !== null && daysSince >= 1
@@ -266,8 +266,8 @@ export function scoreItem(
     } else if (item.lastResult === "correct" && !isCorrectRedoCoolingDown(item, now)) {
         // 做对题已过长冷却才被兜底选中
         reason = `很久前做对过（已隔 ${Math.round(daysSince ?? 0)} 天），再巩固一次`;
-    } else if (streak === 1) {
-        reason = "上次做对了，再确认一次";
+    } else if (cc > 0) {
+        reason = "以前会做，后来答错退回来了，再巩固";
     } else if (item.lastResult === "wrong") {
         reason = "上次做错";
     } else {
@@ -292,7 +292,7 @@ export function pickReview<T extends ReviewCandidate>(
     const want = Math.max(1, Math.min(60, Math.floor(size) || 12));
     const scheduledAt = options.scheduledAt;
 
-    // 归档的、已掌握的（连续答对 ≥2）永远硬排除，不参与任何分层。
+    // 归档的、已掌握的（熟练度 ≥1）永远硬排除，不参与任何分层。
     const candidates = items.filter((i) => !isArchived(i) && !isMastered(i));
 
     /**

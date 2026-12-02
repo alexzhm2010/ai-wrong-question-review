@@ -1,8 +1,9 @@
 /**
  * 掌握度分层与知识点聚合的单元测试。
- * 重点锁住两条产品规则：
- *   1. 连续答对是唯一掌握信号，错一次就归零；
- *   2. 归档（masteryLevel=3）的题不计入任何档位与统计。
+ * 重点锁住三条产品规则：
+ *   1. 答对就算会：熟练度≥1 即已掌握（不要求连对 2 次）；
+ *   2. 答错退一步而非清零：曾答对过、熟练度退回 0 的题 = 会过又忘了(steady)；
+ *   3. 归档（masteryLevel=3）的题不计入任何档位与统计。
  */
 import { describe, it, expect } from "vitest";
 import {
@@ -15,19 +16,20 @@ import {
 } from "@/lib/mastery";
 
 describe("bandOf", () => {
-    it("连续答对 2 次及以上算已掌握", () => {
+    it("答对一次即算已掌握（熟练度≥1）", () => {
+        expect(bandOf({ correctStreak: 1, wrongCount: 3, correctCount: 1 })).toBe("mastered");
         expect(bandOf({ correctStreak: 2, wrongCount: 3, correctCount: 2 })).toBe("mastered");
         expect(bandOf({ correctStreak: 5, wrongCount: 1, correctCount: 5 })).toBe("mastered");
     });
 
-    it("刚答对 1 次算巩固中", () => {
-        expect(bandOf({ correctStreak: 1, wrongCount: 2, correctCount: 1 })).toBe("steady");
+    it("曾答对过但熟练度退回 0 = 会过又忘了", () => {
+        expect(bandOf({ correctStreak: 0, wrongCount: 1, correctCount: 1 })).toBe("steady");
+        expect(bandOf({ correctStreak: 0, wrongCount: 2, correctCount: 3 })).toBe("steady");
     });
 
-    it("做过但连续对为 0 算待攻克", () => {
-        expect(bandOf({ correctStreak: 0, wrongCount: 1, correctCount: 2 })).toBe("weak");
-        // 对过但后来错了（streak 归零）依然是待攻克
-        expect(bandOf({ correctStreak: 0, wrongCount: 1, correctCount: 3 })).toBe("weak");
+    it("做过但从没答对过算待攻克", () => {
+        expect(bandOf({ correctStreak: 0, wrongCount: 1, correctCount: 0 })).toBe("weak");
+        expect(bandOf({ correctStreak: 0, wrongCount: 3, correctCount: 0 })).toBe("weak");
     });
 
     it("一次都没作答算未开始", () => {
@@ -68,24 +70,25 @@ describe("toggleArchiveLevel - 完全掌握按钮", () => {
 
 describe("summarizeMastery", () => {
     const items = [
-        { correctStreak: 2, wrongCount: 2, correctCount: 3 },
-        { correctStreak: 1, wrongCount: 1, correctCount: 1 },
-        { correctStreak: 0, wrongCount: 3, correctCount: 1 },
-        { correctStreak: 0, wrongCount: 0, correctCount: 0 },
-        { masteryLevel: 3, correctStreak: 4, wrongCount: 1, correctCount: 4 },
+        { correctStreak: 2, wrongCount: 2, correctCount: 3 },   // mastered
+        { correctStreak: 1, wrongCount: 1, correctCount: 1 },   // mastered（对一次就算会）
+        { correctStreak: 0, wrongCount: 3, correctCount: 1 },   // steady（会过又忘了）
+        { correctStreak: 0, wrongCount: 3, correctCount: 0 },   // weak（从没答对过）
+        { correctStreak: 0, wrongCount: 0, correctCount: 0 },   // new
+        { masteryLevel: 3, correctStreak: 4, wrongCount: 1, correctCount: 4 }, // 归档
     ];
 
     it("分档计数不含归档题", () => {
         const s = summarizeMastery(items);
-        expect(s.total).toBe(5);
+        expect(s.total).toBe(6);
         expect(s.archived).toBe(1);
-        expect(s.bands).toEqual({ mastered: 1, steady: 1, weak: 1, new: 1 });
+        expect(s.bands).toEqual({ mastered: 2, steady: 1, weak: 1, new: 1 });
     });
 
     it("掌握率分母排除未开始与归档", () => {
         const s = summarizeMastery(items);
-        // 已学过（非归档非未开始）3 道，掌握 1 道
-        expect(s.masteryRate).toBeCloseTo(1 / 3, 5);
+        // 已学过（非归档非未开始）4 道，掌握 2 道
+        expect(s.masteryRate).toBeCloseTo(2 / 4, 5);
     });
 
     it("题目全未开始时掌握率记 0，不出现除零", () => {

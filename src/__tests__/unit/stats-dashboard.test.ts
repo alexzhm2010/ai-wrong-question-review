@@ -1,6 +1,6 @@
 /**
  * 统计中心聚合接口契约测试。
- * 核心断言：掌握口径统一 correctStreak>=2；归档题完全排除；
+ * 核心断言：掌握口径统一 correctStreak>=1（答对就算会）；归档题完全排除；
  * 从没做过 = 无 lastResult；薄弱知识点只统计出现≥2次的；周报按自然周。
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -59,12 +59,12 @@ async function run() {
 beforeEach(() => mocks.restJson.mockReset());
 
 describe("stats/dashboard 聚合", () => {
-  it("掌握口径用 correctStreak>=2，归档题完全排除", async () => {
+  it("掌握口径用 correctStreak>=1（答对就算会），归档题完全排除", async () => {
     const now = new Date().toISOString();
     feed({
       items: [
         { id: "a", correctStreak: 2, wrongCount: 1, lastResult: "correct", lastAttemptAt: now }, // 掌握
-        { id: "b", correctStreak: 1, wrongCount: 1, lastResult: "correct", lastAttemptAt: now }, // 巩固中
+        { id: "b", correctStreak: 1, wrongCount: 1, lastResult: "correct", lastAttemptAt: now }, // 掌握（对一次就算会）
         { id: "c", correctStreak: 0, wrongCount: 3, lastResult: "wrong", lastAttemptAt: now },   // 待攻克
         { id: "d", correctStreak: 0, wrongCount: 0, lastResult: null },                          // 未开始
         { id: "e", masteryLevel: 3, correctStreak: 0, wrongCount: 5, lastResult: "wrong" },       // 归档
@@ -75,9 +75,9 @@ describe("stats/dashboard 聚合", () => {
     expect(body.overview.total).toBe(5);       // 归档也算在总数
     expect(body.overview.archived).toBe(1);
     expect(body.overview.active).toBe(4);      // 参与统计的 4 道
-    expect(body.overview.mastered).toBe(1);    // 只有 a
+    expect(body.overview.mastered).toBe(2);    // a、b 都答对过
     expect(body.overview.neverDone).toBe(1);   // 只有 d
-    expect(body.overview.wrongNotFixed).toBe(2); // b、c（错≥1 且未连对2次；a 连对2次排除）
+    expect(body.overview.wrongNotFixed).toBe(1); // 只有 c（错≥1 且尚未答对；a/b 已掌握排除）
   });
 
   it("掌握率分母排除未开始与归档", async () => {
@@ -125,14 +125,14 @@ describe("stats/dashboard 聚合", () => {
     expect(inertia.progress).toBe(0);
   });
 
-  it("知识点地图四档互斥且总和=total，进步中(对过1次)计入进度", async () => {
+  it("知识点地图四档互斥且总和=total，会过又忘了不计入掌握进度", async () => {
     const tags = [{ id: "t1", name: "摩擦力", subject: "physics" }];
     feed({
       items: [
-        { id: "new", lastResult: null },                          // new
-        { id: "weak", wrongCount: 2, lastResult: "wrong" },       // weak
-        { id: "steady", correctStreak: 1, lastResult: "correct" },// steady
-        { id: "done", correctStreak: 2, lastResult: "correct" },  // mastered
+        { id: "new", lastResult: null },                                        // new
+        { id: "weak", wrongCount: 2, lastResult: "wrong" },                     // weak（从没答对过）
+        { id: "steady", correctCount: 1, wrongCount: 1, lastResult: "wrong" },  // steady（会过又忘了）
+        { id: "done", correctStreak: 1, lastResult: "correct" },                // mastered（对一次就算会）
       ],
       links: tags.flatMap((t) => ["new", "weak", "steady", "done"].map((id) => ({ A: id, B: t.id }))),
       tags,
@@ -148,8 +148,8 @@ describe("stats/dashboard 聚合", () => {
     expect(tag.weak).toBe(1);
     expect(tag.steady).toBe(1);
     expect(tag.mastered).toBe(1);
-    // 进度 = (对过的 steady + mastered)/total = 2/4 = 50%；掌握率仍严格 = 1/4 = 25%
-    expect(tag.progress).toBe(50);
+    // 进度只算当前已掌握 = 1/4 = 25%；「会过又忘了」退步了，不计进度
+    expect(tag.progress).toBe(25);
     expect(tag.rate).toBe(25);
   });
 

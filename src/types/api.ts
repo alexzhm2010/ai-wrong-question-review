@@ -77,7 +77,7 @@ export interface ErrorItem {
     shortCode?: string | null;
     wrongCount?: number;
     correctCount?: number;
-    /** 连续答对次数：错一次归零，是「是否真掌握」的主信号 */
+    /** 熟练度分：答对+1、答错退一步(下限0)；≥1 即算掌握。曾答对又退回0 = 会过又忘了 */
     correctStreak?: number;
     lastResult?: 'correct' | 'wrong' | 'skip' | null;
     lastAttemptAt?: string | null;

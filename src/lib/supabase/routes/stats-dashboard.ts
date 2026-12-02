@@ -3,7 +3,7 @@
  *
  * 一次请求把四个板块（学情总览 / 盲点诊断 / 知识点地图 / 学情周报）所需数据
  * 全部算好返回，前端不再发 N 次往返；同时统一掌握口径：
- *   掌握 = correctStreak >= 2（与 mastery.ts、review-plan.ts 完全一致）
+ *   掌握 = correctStreak >= 1（答对就算会，与 mastery.ts、review-plan.ts 完全一致）
  *   归档 = masteryLevel >= 3，不参与任何"待复习/盲点"统计
  *
  * 绝不拉 originalImageUrl（base64 原图，单张可达 500KB）：统计只用计数与文本。
@@ -145,10 +145,10 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
 
     const active = items.filter((i) => !isArchived(i));
     const archived = items.length - active.length;
-    const mastered = active.filter((i) => Number(i.correctStreak || 0) >= 2).length;
+    const mastered = active.filter((i) => Number(i.correctStreak || 0) >= 1).length;
     const neverDone = active.filter((i) => !i.lastResult).length;
     const wrongNotFixed = active.filter(
-      (i) => Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 2,
+      (i) => Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 1,
     ).length;
 
     // 活跃天数（按真实作答时间）
@@ -165,8 +165,8 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       const cur = bySubject.get(key) || { total: 0, neverDone: 0, wrongNotFixed: 0, mastered: 0 };
       cur.total++;
       if (!i.lastResult) cur.neverDone++;
-      if (Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 2) cur.wrongNotFixed++;
-      if (Number(i.correctStreak || 0) >= 2) cur.mastered++;
+      if (Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 1) cur.wrongNotFixed++;
+      if (Number(i.correctStreak || 0) >= 1) cur.mastered++;
       bySubject.set(key, cur);
     }
     const subjectStats = [...bySubject.entries()]
@@ -186,7 +186,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
 
     // ---- 盲点②：错过没翻盘（按错次降序，取前 30）----
     const wrongNotFixedList = active
-      .filter((i) => Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 2)
+      .filter((i) => Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 1)
       .sort((a, b) => Number(b.wrongCount || 0) - Number(a.wrongCount || 0))
       .slice(0, 30)
       .map((i) => ({
@@ -200,7 +200,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
     let dueToday = 0;
     let cooldown = 0;
     for (const i of active) {
-      if (Number(i.correctStreak || 0) >= 2) continue; // 已掌握不进复习
+      if (Number(i.correctStreak || 0) >= 1) continue; // 已掌握不进复习
       const wrongRem = wrongRedoRemainingDays(i as any);
       const correctRem = correctRedoRemainingDays(i as any);
       const rem = wrongRem !== null ? wrongRem : correctRem;
@@ -210,7 +210,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
     }
 
     // ---- 知识点聚合（地图 + 薄弱榜共用）----
-    // 四档口径：new 未做 / weak 做错未翻盘 / steady 对过1次(进步中) / mastered 连对2次(已掌握)
+    // 四档口径：new 未做 / weak 做错没答对过 / steady 会过又忘了 / mastered 答对过(熟练度≥1)
     type Band4 = { total: number; newCount: number; weak: number; steady: number; mastered: number };
     const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0 });
     const kpMap = new Map<string, Band4 & { name: string; subject: string }>();
@@ -227,8 +227,9 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
         kpMap.set(k.name, cur);
       }
     }
-    // 保留 rate 字段供薄弱榜/兼容；掌握进度 = (对过的题)/总数，用于地图排序
-    const progressOf = (t: Band4) => t.total > 0 ? (t.mastered + t.steady) / t.total : 0;
+    // 保留 rate 字段供薄弱榜/兼容；掌握进度只算当前已掌握(mastered)，
+    // 「会过又忘了」(steady) 不算进度——它退步了，正需要重新巩固。
+    const progressOf = (t: Band4) => t.total > 0 ? t.mastered / t.total : 0;
     const allTags = [...kpMap.values()]
       .filter((t) => t.total >= 2) // 只出现过 1 次的点，四档分布会误导
       .map((t) => ({
@@ -254,7 +255,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
         const steady = list.reduce((s, x) => s + x.steady, 0);
         const weak = list.reduce((s, x) => s + x.weak, 0);
         const newCount = list.reduce((s, x) => s + x.newCount, 0);
-        const progress = total > 0 ? Math.round(((mastered + steady) / total) * 1000) / 10 : 0;
+        const progress = total > 0 ? Math.round((mastered / total) * 1000) / 10 : 0;
         return {
           subject,
           total,
@@ -284,7 +285,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
     const accuracy = questionsAnswered > 0 ? Math.round((correct / questionsAnswered) * 1000) / 10 : 0;
     // 新掌握：本周有作答、且当前已达掌握线的题（近似：无历史快照，以当前状态回填）
     const newMastered = active.filter(
-      (i) => Number(i.correctStreak || 0) >= 2 && inWeek(parseTime(i.lastAttemptAt)),
+      (i) => Number(i.correctStreak || 0) >= 1 && inWeek(parseTime(i.lastAttemptAt)),
     ).length;
 
     return json({

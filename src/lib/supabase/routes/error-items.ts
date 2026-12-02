@@ -115,8 +115,10 @@ export async function linkTags(itemId: string, knowledgePoints: any[]): Promise<
 /**
  * 记录一次作答并回写计数。
  *
- * 规则刻意保持可解释：连续答对是掌握信号，错一次立刻归零。
- * masteryLevel 由 streak 派生（0/1/2），这样旧的「按掌握度筛选」不用改。
+ * 规则：答对熟练度 +1，答错退一步（-1，下限 0）；熟练度 ≥1 即算掌握（答对就算会）。
+ * 这样错了是「退一步」而不是「清零」，更温和；曾答对过又退回 0 的题由 bandOf
+ * 依据 correctCount>0 识别为「会过又忘了」。
+ * masteryLevel 派生（0/1/2），供旧的「按掌握度筛选」继续使用，与四档保持同向。
  * 空白未作答（skip）只留痕，不计对也不计错——否则跳过的题会被误算成做错。
  */
 async function recordAttempt(id: string, result: string): Promise<Record<string, any> | null> {
@@ -136,14 +138,18 @@ async function recordAttempt(id: string, result: string): Promise<Record<string,
     patch.correctStreak = Number(cur.correctStreak || 0) + 1;
   } else {
     patch.wrongCount = Number(cur.wrongCount || 0) + 1;
-    patch.correctStreak = 0;
+    // 答错退一步（-1），下限 0；不再直接归零
+    patch.correctStreak = Math.max(0, Number(cur.correctStreak || 0) - 1);
     patch.mistakeStatus = "wrong_attempt";
   }
   const streak = Number(patch.correctStreak || 0);
-  // 已归档（masteryLevel=3）的题，答对就保持归档；答错自动回到待攻克
+  const correctTotal = Number(patch.correctCount ?? cur.correctCount ?? 0);
+  // 已归档（masteryLevel=3）的题，答对就保持归档；答错自动退出归档
   const wasArchived = Number(cur.masteryLevel || 0) >= 3;
+  // 与四档对齐：已掌握(streak≥1)→2；会过又忘了(曾答对但退回0)→1；其余→0。
+  // admin 后台(level≥2=掌握/level=1=复习中)与标签统计(masteryLevel≥2=掌握)沿用此口径。
   patch.masteryLevel =
-    wasArchived && result === "correct" ? 3 : streak >= 3 ? 2 : streak >= 2 ? 1 : 0;
+    wasArchived && result === "correct" ? 3 : streak >= 1 ? 2 : correctTotal >= 1 ? 1 : 0;
 
   const saved = await restJson<any[]>(byId("ErrorItem", id), {
     method: "PATCH",

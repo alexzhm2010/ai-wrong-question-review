@@ -1144,7 +1144,7 @@ export default function ErrorDetailPage() {
                         }
                         frontendLogger.error("item/image-save", "save failed", {
                             // 注意：升级版本时同步更新此标记，否则诊断日志的版本号会失真
-                            appVer: "1.33.1",
+                            appVer: "1.34.0",
                             status: e?.status ?? 0,
                             errMsg: err instanceof Error ? err.message.slice(0, 200) : "",
                             responseBody: errBody,

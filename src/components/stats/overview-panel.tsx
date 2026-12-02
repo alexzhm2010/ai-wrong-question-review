@@ -8,9 +8,9 @@ type Overview = StatsDashboardData["overview"];
 type Subject = StatsDashboardData["subjects"][number];
 
 const BAND_COLORS: Record<string, string> = {
-  mastered: "#16a34a", // 已掌握
-  steady: "#2563eb",   // 巩固中（做过、连续对1次）
-  weak: "#dc2626",     // 待攻克（做过但没连对）
+  mastered: "#16a34a", // 已掌握（答对过，熟练度≥1）
+  steady: "#2563eb",   // 会过又忘了（曾答对，后来答错退回来了）
+  weak: "#dc2626",     // 待攻克（做过但从没答对过）
   new: "#94a3b8",      // 未开始
 };
 
@@ -29,7 +29,7 @@ export function OverviewPanel({ data, subjects, onGoBlindspot }: { data: Overvie
   } else if (data.wrongNotFixed > 0) {
     advice = `${data.wrongNotFixed} 道题错过还没翻盘，去「盲点诊断」再练一轮就能拿下。`;
   } else if (data.mastered > 0) {
-    advice = `已经有 ${data.mastered} 道题连续答对 2 次以上，保持节奏，去「今日卷」巩固。`;
+    advice = `已经有 ${data.mastered} 道题答对过、当前已掌握，保持节奏，去「今日卷」巩固。`;
   }
 
   return (
@@ -62,7 +62,7 @@ export function OverviewPanel({ data, subjects, onGoBlindspot }: { data: Overvie
             <Target className="h-4 w-4" /><span className="text-xs">待攻克</span>
           </div>
           <div className="mt-1 text-2xl font-bold tabular-nums text-red-600">{data.wrongNotFixed}</div>
-          <div className="mt-1 text-[11px] text-muted-foreground">错过但没连对 2 次</div>
+          <div className="mt-1 text-[11px] text-muted-foreground">错过但还没答对过</div>
         </div>
       </div>
 
@@ -106,12 +106,12 @@ export function OverviewPanel({ data, subjects, onGoBlindspot }: { data: Overvie
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
             <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-green-600" />已掌握 <b className="tabular-nums">{data.mastered}</b></div>
-            <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-600" />巩固中 <b className="tabular-nums">{Math.max(0, data.active - data.neverDone - data.mastered - data.wrongNotFixed)}</b></div>
+            <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-600" />会过又忘了 <b className="tabular-nums">{Math.max(0, data.active - data.neverDone - data.mastered - data.wrongNotFixed)}</b></div>
             <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-red-600" />待攻克 <b className="tabular-nums">{data.wrongNotFixed}</b></div>
             <div className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-400" />未开始 <b className="tabular-nums">{data.neverDone}</b></div>
           </div>
           <p className="mt-3 text-[11px] text-muted-foreground">
-            已学过 {learned} 道 · 掌握率以「连续答对 ≥2 次」为准
+            已学过 {learned} 道 · 答对一次即算掌握，错了退一步
           </p>
         </div>
 

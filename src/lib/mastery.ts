@@ -1,9 +1,10 @@
 /**
  * 掌握度分层与知识点聚合。
  *
- * 只用一个可解释的信号：**连续答对次数**。
- * 错一次立刻归零，所以「连续对 2 次」意味着至少经历了两次独立回忆成功，
- * 比「做对过几次」靠谱得多（后者会被反复刷同一道题灌水）。
+ * 用两个可解释的信号：**熟练度分 correctStreak** + **是否曾答对 correctCount**。
+ * - 答对 +1，答错退一步（-1，下限 0）；熟练度 ≥1 即算「已掌握」（答对就算会）。
+ * - 曾答对过（correctCount≥1）但当前熟练度已退回 0 →「会过又忘了」，需要重新巩固。
+ *   这比旧的「错一次立刻归零」温和：错了退一步而不是清零，但确实退步了会被识别出来。
  */
 
 export type MasteryBand = "mastered" | "steady" | "weak" | "new";
@@ -23,19 +24,19 @@ export const BAND_ORDER: MasteryBand[] = ["mastered", "steady", "weak", "new"];
 export const BAND_META: Record<MasteryBand, { label: string; hint: string; color: string; ring: string }> = {
     mastered: {
         label: "已掌握",
-        hint: "连续答对 ≥2 次",
+        hint: "答对过，当前熟练度 ≥1",
         color: "#16a34a",
         ring: "bg-green-50 text-green-700 border-green-200",
     },
     steady: {
-        label: "巩固中",
-        hint: "刚答对 1 次，还差一次确认",
+        label: "会过又忘了",
+        hint: "曾答对过，后来答错退回来了",
         color: "#2563eb",
         ring: "bg-blue-50 text-blue-700 border-blue-200",
     },
     weak: {
         label: "待攻克",
-        hint: "答错过，当前还没有连续答对",
+        hint: "答错过，还没答对过",
         color: "#dc2626",
         ring: "bg-red-50 text-red-700 border-red-200",
     },
@@ -63,11 +64,12 @@ export function toggleArchiveLevel(item: MasteryLike): number {
 
 export function bandOf(item: MasteryLike): MasteryBand {
     const streak = Number(item.correctStreak || 0);
-    const attempts = Number(item.wrongCount || 0) + Number(item.correctCount || 0);
-    if (streak >= 2) return "mastered";
-    if (streak === 1) return "steady";
+    const correct = Number(item.correctCount || 0);
+    const attempts = Number(item.wrongCount || 0) + correct;
+    if (streak >= 1) return "mastered";       // 答对就算会，不要求连对 2 次
     if (attempts === 0) return "new";
-    return "weak";
+    if (correct > 0) return "steady";          // 曾答对过，熟练度又退回 0 = 会过又忘了
+    return "weak";                             // 做过但从没答对过
 }
 
 export interface MasterySummary {

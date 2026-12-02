@@ -71,8 +71,8 @@ function resolveIds(fromUrl: string | null): string[] {
 }
 
 const OPTIONS: Array<{ key: AttemptResult; label: string; hint: string; cls: string; on: string }> = [
-    { key: "correct", label: "做对了", hint: "连续答对 +1", cls: "border-green-300 text-green-700", on: "bg-green-600 border-green-600 text-white" },
-    { key: "wrong", label: "做错了", hint: "连续答对归零", cls: "border-red-300 text-red-700", on: "bg-red-600 border-red-600 text-white" },
+    { key: "correct", label: "做对了", hint: "熟练度 +1", cls: "border-green-300 text-green-700", on: "bg-green-600 border-green-600 text-white" },
+    { key: "wrong", label: "做错了", hint: "熟练度 -1", cls: "border-red-300 text-red-700", on: "bg-red-600 border-red-600 text-white" },
     { key: "skip", label: "没做", hint: "不计对错", cls: "border-border text-foreground/80", on: "bg-slate-700 border-slate-700 text-white" },
 ];
 

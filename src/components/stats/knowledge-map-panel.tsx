@@ -8,11 +8,11 @@ import type { StatsDashboardData } from "@/types/api";
 type KnowledgeMap = StatsDashboardData["knowledgeMap"];
 type Tag = KnowledgeMap[number]["tags"][number];
 
-// 四档颜色：未做(灰) / 待巩固(红) / 进步中(黄) / 已掌握(绿)
+// 四档颜色：未做(灰) / 待攻克(红) / 会过又忘了(黄) / 已掌握(绿)
 const BANDS = [
     { key: "newCount", color: "#cbd5e1", label: "未做" },
-    { key: "weak", color: "#ef4444", label: "待巩固" },
-    { key: "steady", color: "#f59e0b", label: "进步中" },
+    { key: "weak", color: "#ef4444", label: "待攻克" },
+    { key: "steady", color: "#f59e0b", label: "会过又忘了" },
     { key: "mastered", color: "#22c55e", label: "已掌握" },
 ] as const;
 
@@ -47,8 +47,8 @@ function Legend() {
                     <span className="opacity-70">
                         {b.key === "newCount" && "没碰过"}
                         {b.key === "weak" && "错过没翻盘"}
-                        {b.key === "steady" && "对过1次"}
-                        {b.key === "mastered" && "连对2次"}
+                        {b.key === "steady" && "曾答对又退回"}
+                        {b.key === "mastered" && "答对就算会"}
                     </span>
                 </span>
             ))}
@@ -172,7 +172,7 @@ export function KnowledgeMapPanel({ data }: { data: KnowledgeMap }) {
                             <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
                                 <span>{t.subject}</span>
                                 <span className="tabular-nums">
-                                    未做 {t.newCount} · 待巩固 {t.weak} · 进步 {t.steady} · 掌握 {t.mastered}
+                                    未做 {t.newCount} · 待攻克 {t.weak} · 会过又忘了 {t.steady} · 已掌握 {t.mastered}
                                 </span>
                             </div>
                         </button>

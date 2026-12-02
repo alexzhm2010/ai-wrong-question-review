@@ -111,7 +111,7 @@ export function BlindspotPanel({ data }: { data: Blindspot }) {
             <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-700">
               {data.wrongNotFixed.length} 道
             </span>
-            <span className="ml-auto text-[11px] text-muted-foreground">错≥1 次且还没连续答对 2 次</span>
+            <span className="ml-auto text-[11px] text-muted-foreground">错≥1 次且当前还没答对过</span>
           </div>
           <div className="divide-y">
             {data.wrongNotFixed.slice(0, 12).map((q) => (

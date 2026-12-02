@@ -176,7 +176,7 @@ export function WeeklyReportCard({ data }: { data: Report }) {
       </div>
       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <FileText className="h-3.5 w-3.5" />
-        "新掌握"以本周有作答且当前已连续答对 2 次的题估算；点「保存周报图片」可分享给家长。
+        "新掌握"以本周有作答且当前已答对掌握的题估算；点「保存周报图片」可分享给家长。
       </p>
     </div>
   );

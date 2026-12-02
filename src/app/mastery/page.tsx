@@ -88,7 +88,7 @@ export default function MasteryPage() {
     const archiveMastered = async () => {
         const ids = items.filter((i) => !isArchived(i) && bandOf(i) === "mastered").map((i) => i.id);
         if (!ids.length) return;
-        if (!confirm(`把这 ${ids.length} 道连续答对 2 次以上的题归档？\n归档后不再进日常复习和今日卷，随时可以取消归档。`)) return;
+        if (!confirm(`把这 ${ids.length} 道已答对掌握的题归档？\n归档后不再进日常复习和今日卷，随时可以取消归档。`)) return;
         setBusy(true);
         try {
             await apiClient.post("/api/error-items/archive", { ids, archived: true });
@@ -296,7 +296,7 @@ export default function MasteryPage() {
                     )}
                     {band && list.length === 0 && (
                         <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                            {band === "mastered" ? "还没有连续答对 2 次的题，继续做几轮就有了" : "这一档没有题目"}
+                            {band === "mastered" ? "还没有答对掌握的题，做对一次就有了" : "这一档没有题目"}
                         </div>
                     )}
 

@@ -1,6 +1,6 @@
 /**
  * Supabase Edge Function：静态版 AI 代理。
- * 百炼 API Key 只存在 EF secrets，浏览器永远拿不到。
+ * AI 服务的 API Key 只存在 EF secrets，浏览器永远拿不到。
  * 提示词、输出清洗与错因判定由本函数的 lib/ 模块独立实现。
  */
 import { generateAnalyzePrompt, generateSimilarQuestionPrompt, generateGeogebraPrompt, generateReanswerPrompt, generateVerifyPrompt, generateKnowledgeDetailPrompt } from "./lib/prompts.ts";

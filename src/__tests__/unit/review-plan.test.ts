@@ -28,16 +28,16 @@ describe("scoreItem", () => {
         expect(stale.score).toBeGreaterThan(recent.score);
     });
 
-    it("连续答对 2 次的已掌握题分数沉到最底", () => {
-        const mastered = scoreItem({ id: "a", wrongCount: 3, correctCount: 3, correctStreak: 2 }, NOW);
+    it("已掌握题（答对过）分数沉到最底", () => {
+        const mastered = scoreItem({ id: "a", wrongCount: 3, correctCount: 3, correctStreak: 1 }, NOW);
         const weak = scoreItem({ id: "b", wrongCount: 3, correctCount: 0, correctStreak: 0 }, NOW);
         expect(weak.score).toBeGreaterThan(mastered.score);
         expect(mastered.score).toBeLessThan(0);
     });
 
-    it("掌握度越差分越高：待攻克 > 巩固中 > 未开始", () => {
+    it("掌握度越差分越高：待攻克 > 会过又忘了 > 未开始", () => {
         const weak = scoreItem({ id: "w", wrongCount: 1, correctCount: 0, correctStreak: 0 }, NOW);
-        const steady = scoreItem({ id: "s", wrongCount: 1, correctCount: 1, correctStreak: 1 }, NOW);
+        const steady = scoreItem({ id: "s", wrongCount: 1, correctCount: 1, correctStreak: 0 }, NOW); // 会过又忘了
         const fresh = scoreItem({ id: "n", wrongCount: 0, correctCount: 0, correctStreak: 0, createdAt: daysAgo(3) }, NOW);
         expect(weak.score).toBeGreaterThan(steady.score);
         expect(steady.score).toBeGreaterThan(fresh.score);
@@ -68,8 +68,8 @@ describe("scoreItem", () => {
     it("理由文案跟着状态走", () => {
         expect(scoreItem({ id: "a", wrongCount: 4, lastResult: "wrong", lastAttemptAt: daysAgo(1) }, NOW).reason)
             .toContain("错过 4 次");
-        expect(scoreItem({ id: "b", wrongCount: 1, correctCount: 1, correctStreak: 1, lastAttemptAt: daysAgo(1) }, NOW).reason)
-            .toContain("再确认");
+        expect(scoreItem({ id: "b", wrongCount: 1, correctCount: 1, correctStreak: 0, lastResult: "wrong", lastAttemptAt: daysAgo(1) }, NOW).reason)
+            .toContain("退回来了");
         expect(scoreItem({ id: "c", wrongCount: 2, lastResult: "wrong", lastAttemptAt: daysAgo(9) }, NOW).reason)
             .toContain("已隔");
     });
@@ -110,7 +110,7 @@ describe("pickReview", () => {
         expect(ids).not.toContain("archived-1");
     });
 
-    it("连续答对 2 次的已掌握题不会被选中，即使历史错很多", () => {
+    it("已掌握题（答对过）不会被选中，即使历史错很多", () => {
         const withMastered = [
             ...pool.slice(1, 4),
             { id: "mastered-1", wrongCount: 30, correctCount: 30, correctStreak: 2, tags: [{ name: "X" }] },
@@ -317,7 +317,7 @@ describe("做对题长冷却与选题优先级", () => {
 
     it("优先级：没做过的题排在到期做对题之前", () => {
         const staleCorrect = Array.from({ length: 4 }, (_, i) => ({
-            id: `sc-${i}`, lastResult: "correct" as const, lastAttemptAt: daysAgo(20), correctStreak: 1,
+            id: `sc-${i}`, lastResult: "correct" as const, lastAttemptAt: daysAgo(20),
         }));
         const fresh = Array.from({ length: 4 }, (_, i) => ({ id: `fr-${i}`, createdAt: daysAgo(3) }));
         const ids = pickReview([...staleCorrect, ...fresh], 4, { now: NOW }).map((p) => p.item.id);
@@ -325,7 +325,7 @@ describe("做对题长冷却与选题优先级", () => {
     });
 
     it("做对题到期后 reason 提示已隔很久", () => {
-        const r = pickReview([{ id: "sc", lastResult: "correct" as const, lastAttemptAt: daysAgo(40), correctStreak: 1, correctCount: 1 }], 1, { now: NOW });
+        const r = pickReview([{ id: "sc", lastResult: "correct" as const, lastAttemptAt: daysAgo(40), correctCount: 1 }], 1, { now: NOW });
         expect(r[0].reason).toContain("很久前做对过");
     });
 });
