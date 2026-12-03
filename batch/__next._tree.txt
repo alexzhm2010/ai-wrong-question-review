@@ -1,3 +1,3 @@
-:HL["/ai-wrong-question-review/_next/static/chunks/321e8284a5695304.css","style"]
+:HL["/ai-wrong-question-review/_next/static/chunks/4f8004c183f09461.css","style"]
 :HC["/",""]
-0:{"buildId":"5J2I684YSvj_0Ss5Uv9QV","tree":{"name":"","paramType":null,"paramKey":"","hasRuntimePrefetch":false,"slots":{"children":{"name":"batch","paramType":null,"paramKey":"batch","hasRuntimePrefetch":false,"slots":{"children":{"name":"__PAGE__","paramType":null,"paramKey":"__PAGE__","hasRuntimePrefetch":false,"slots":null,"isRootLayout":false}},"isRootLayout":false}},"isRootLayout":true},"staleTime":300}
+0:{"buildId":"Xj69JKdkxvMOgTzFF8-Tr","tree":{"name":"","paramType":null,"paramKey":"","hasRuntimePrefetch":false,"slots":{"children":{"name":"batch","paramType":null,"paramKey":"batch","hasRuntimePrefetch":false,"slots":{"children":{"name":"__PAGE__","paramType":null,"paramKey":"__PAGE__","hasRuntimePrefetch":false,"slots":null,"isRootLayout":false}},"isRootLayout":false}},"isRootLayout":true},"staleTime":300}
