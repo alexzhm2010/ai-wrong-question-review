@@ -18,7 +18,6 @@ describe("navigation：页面上下步骤规范（批改中心已并入练习试
 
     it("其它二级页父页面登记齐全", () => {
         expect(parentOf("/review")).toBe("/");
-        expect(parentOf("/mastery")).toBe("/stats");
         expect(parentOf("/scan")).toBe("/me");
     });
 

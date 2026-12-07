@@ -53,7 +53,7 @@ describe("isShellExempt", () => {
     });
 
     it("主流程页都带壳", () => {
-        const cases = ["/", "/notebooks", "/notebook", "/review", "/mastery", "/tags", "/stats", "/batch", "/me", "/grade", "/papers", "/paper-view"];
+        const cases = ["/", "/notebooks", "/notebook", "/review", "/tags", "/stats", "/batch", "/me", "/grade", "/papers", "/paper-view"];
         for (const p of cases) expect(isShellExempt(p), p).toBe(false);
     });
 
@@ -81,7 +81,6 @@ describe("activeTabKey", () => {
 
     it("二级页归到对应主 Tab", () => {
         expect(activeTabKey("/notebook/add")).toBe("/notebooks");
-        expect(activeTabKey("/mastery")).toBe("/review");
         expect(activeTabKey("/practice")).toBe("/review");
         expect(activeTabKey("/tags")).toBe("/me");
         expect(activeTabKey("/stats")).toBe("/me");

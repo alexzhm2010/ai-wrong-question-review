@@ -25,6 +25,16 @@ export function daysUntilExpiry(isoDate?: string): number | null {
     return Math.ceil((target.getTime() - today.getTime()) / 86_400_000);
 }
 
+/** 把 token 数格式化为「X 万」或整数，便于卡片展示免费推理额度。 */
+export function formatTokens(n: number | null | undefined): string {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "--";
+  if (n >= 10000) {
+    const wan = n / 10000;
+    return `${Number.isInteger(wan) ? wan : wan.toFixed(1)} 万`;
+  }
+  return Math.round(n).toLocaleString("zh-CN");
+}
+
 export function formatMoney(amount: number | null | undefined, currency = "CNY"): string {
     if (typeof amount !== "number" || !Number.isFinite(amount)) return "--";
     try {

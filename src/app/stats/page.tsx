@@ -19,7 +19,7 @@ export default function StatsPage() {
   const [data, setData] = useState<StatsDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState("blindspot");
+  const [tab, setTab] = useState("report");
 
   useEffect(() => {
     apiClient.get<StatsDashboardData>("/api/stats/dashboard")
@@ -42,9 +42,6 @@ export default function StatsPage() {
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <Link href="/mastery">
-            <Button variant="outline" size="sm">掌握度</Button>
-          </Link>
           <Link href="/">
             <Button variant="ghost" size="icon">
               <House className="h-5 w-5" />
@@ -73,6 +70,10 @@ export default function StatsPage() {
       {data && !loading && (
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="grid w-full grid-cols-2 md:grid-cols-4 mb-6 h-auto">
+            <TabsTrigger value="report" className="flex items-center gap-1.5 py-2.5 text-xs md:text-sm">
+              <FileText className="h-4 w-4" />
+              学情周报
+            </TabsTrigger>
             <TabsTrigger value="overview" className="flex items-center gap-1.5 py-2.5 text-xs md:text-sm">
               <LayoutDashboard className="h-4 w-4" />
               学情总览
@@ -85,12 +86,11 @@ export default function StatsPage() {
               <GitBranch className="h-4 w-4" />
               知识点地图
             </TabsTrigger>
-            <TabsTrigger value="report" className="flex items-center gap-1.5 py-2.5 text-xs md:text-sm">
-              <FileText className="h-4 w-4" />
-              学情周报
-            </TabsTrigger>
           </TabsList>
 
+          <TabsContent value="report">
+            <WeeklyReportCard data={data.weeklyReport} />
+          </TabsContent>
           <TabsContent value="overview">
             <OverviewPanel data={data.overview} subjects={data.subjects} onGoBlindspot={() => setTab("blindspot")} />
           </TabsContent>
@@ -99,9 +99,6 @@ export default function StatsPage() {
           </TabsContent>
           <TabsContent value="map">
             <KnowledgeMapPanel data={data.knowledgeMap} />
-          </TabsContent>
-          <TabsContent value="report">
-            <WeeklyReportCard data={data.weeklyReport} />
           </TabsContent>
         </Tabs>
       )}

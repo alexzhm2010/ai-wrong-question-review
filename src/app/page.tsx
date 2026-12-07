@@ -9,7 +9,7 @@ import { apiClient } from "@/lib/api-client";
 import { AnalyzeResponse, Notebook, AppConfig } from "@/types/api";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { processImageFile } from "@/lib/image-utils";
-import { Upload, Images, ChevronRight, Sparkles, User, BookOpen, Layers, Activity } from "lucide-react";
+import { Upload, Images, ChevronRight, Sparkles, User, BookOpen, Layers } from "lucide-react";
 import { BroadcastNotification } from "@/components/broadcast-notification";
 
 import type { ProgressStatus } from "@/components/ui/progress-feedback";
@@ -742,13 +742,6 @@ function HomeContent() {
                                     <p className="text-lg font-bold tabular-nums">{notebooks.length}</p>
                                     <p className="text-[10px] text-muted-foreground">错题本</p>
                                 </div>
-                                <Link
-                                    href="/mastery"
-                                    className="flex flex-1 flex-col items-center justify-center gap-1 rounded-xl bg-secondary/60 py-2.5 text-[10px] text-muted-foreground hover:bg-accent"
-                                >
-                                    <Activity className="h-5 w-5 text-primary" />
-                                    掌握度
-                                </Link>
                                 <Link
                                     href="/notebooks"
                                     className="flex flex-1 flex-col items-center justify-center gap-1 rounded-xl bg-secondary/60 py-2.5 text-[10px] text-muted-foreground hover:bg-accent"

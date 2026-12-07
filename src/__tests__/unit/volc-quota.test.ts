@@ -2,12 +2,15 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { webcrypto } from "node:crypto";
-import { buildQuotaView, VOLC_PROVIDER, toNumber } from "@/lib/quota-view";
-import { getQuotaStatus, formatMoney } from "@/lib/quota-status";
+import { buildQuotaView, VOLC_PROVIDER, toNumber, parseFreeTokens } from "@/lib/quota-view";
+import { getQuotaStatus, formatMoney, formatTokens } from "@/lib/quota-status";
 import {
     buildBalanceRequest,
     parseBalanceResponse,
     queryVolcBalance,
+    buildFreeUsageRequest,
+    parseFreeUsageResponse,
+    queryFreeUsage,
 } from "../../../supabase/functions/_shared/volc-billing";
 
 // jsdom 的 crypto 通常没有 subtle，补全为 Node 的 Web Crypto 实现
@@ -101,6 +104,75 @@ describe("火山方舟额度视图：数据链路与来源优先级", () => {
         expect(toNumber("")).toBeNull();
         expect(toNumber("abc")).toBeNull();
         expect(toNumber("19.5")).toBe(19.5);
+    });
+});
+
+describe("免费推理额度：真实 token 查询与展示", () => {
+    it("解析 GetModelActivation 官方结构：FreeInference 资源包累加，跳过 DataPermission", () => {
+        const fu = parseFreeUsageResponse({
+            Result: {
+                Item: {
+                    FoundationModelName: "doubao-seed-2-1-lite-260915",
+                    FreeResourcePackItems: [
+                        { Type: "FreeInference", Total: 500000, Consumed: 12345, SyncTime: "2026-11-15T07:00:00+08:00" },
+                        { Type: "DataPermission", Total: 999, Consumed: 0 },
+                    ],
+                },
+            },
+        });
+        expect(fu).toMatchObject({ total: 500000, consumed: 12345, remaining: 487655 });
+        expect(fu?.syncTime).toContain("2026-11-15");
+    });
+
+    it("无免费资源包时回落 InitialInferenceFreeUsage", () => {
+        const fu = parseFreeUsageResponse({
+            Result: { Item: { InitialInferenceFreeUsage: { Total: 500000, Consumed: 200000 } } },
+        });
+        expect(fu).toMatchObject({ total: 500000, consumed: 200000, remaining: 300000, type: "InitialInferenceFreeUsage" });
+    });
+
+    it("消耗超过总量时剩余下限为 0，空响应返回 null", () => {
+        expect(parseFreeUsageResponse({ Result: { Item: { FreeResourcePackItems: [{ Type: "FreeInference", Total: 100, Consumed: 150 }] } } }))
+            .toMatchObject({ remaining: 0 });
+        expect(parseFreeUsageResponse({})).toBeNull();
+    });
+
+    it("签名请求带 content-type 与 body hash，走方舟 ark 服务", async () => {
+        const creds = { accessKeyId: "AKTEST0000000000000000", secretAccessKey: "secret-test-value-000000" };
+        const req = await buildFreeUsageRequest(creds, "doubao-seed-2-1-lite-260915", new Date("2026-11-15T07:19:00.000Z"));
+        expect(req.url).toContain("Action=GetModelActivation&Version=2024-01-01");
+        expect(req.url).toContain("ark.cn-beijing.volcengineapi.com");
+        expect(req.headers["Content-Type"]).toBe("application/json");
+        expect(req.headers.Authorization).toContain("/cn-beijing/ark/request");
+        expect(req.headers.Authorization).toContain("SignedHeaders=content-type;host");
+        expect(JSON.parse(req.body)).toEqual({ FoundationModelName: "doubao-seed-2-1-lite-260915", WithFreeUsage: true });
+        const again = await buildFreeUsageRequest(creds, "doubao-seed-2-1-lite-260915", new Date("2026-11-15T07:19:00.000Z"));
+        expect(again.headers.Authorization).toBe(req.headers.Authorization);
+    });
+
+    it("未配置凭证不发起网络请求", async () => {
+        let called = false;
+        const noFetch = (async () => { called = true; throw new Error("不应发起请求"); }) as unknown as typeof fetch;
+        expect(await queryFreeUsage(undefined, "m", noFetch)).toBeNull();
+        expect(called).toBe(false);
+    });
+
+    it("前端快照能解析 raw.FreeUsage，字段映射到 freeTokens", () => {
+        const snap = {
+            balance: 19.5,
+            raw: { FreeUsage: { total: 500000, consumed: 12345, remaining: 487655, syncTime: "2026-11-15T07:00:00+08:00", type: "FreeInference" } },
+        };
+        const v = buildQuotaView(snap, {});
+        expect(v.freeTokens).toMatchObject({ total: 500000, consumed: 12345, remaining: 487655 });
+        expect(parseFreeTokens(null)).toBeNull();
+        expect(parseFreeTokens({ FreeUsage: { total: 0 } })).toBeNull();
+    });
+
+    it("token 格式化：50 万、1.5 万、整数", () => {
+        expect(formatTokens(500000)).toBe("50 万");
+        expect(formatTokens(15000)).toBe("1.5 万");
+        expect(formatTokens(999)).toBe("999");
+        expect(formatTokens(null)).toBe("--");
     });
 });
 

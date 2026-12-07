@@ -13,7 +13,6 @@ export const NAV_PARENT: Record<string, string> = {
     "/mark": "/papers", // 批改页 ← 练习试卷（扫码批卷入口已合并进来）
     "/scan": "/me", // 拍照批改（旧）← 我的
     "/review": "/", // 今日复习卷 ← 首页
-    "/mastery": "/stats", // 掌握度 ← 统计中心
     "/papers": "/", // 练习试卷（归档）← 首页（侧栏一级入口）
     "/paper-view": "/papers", // 试卷内容查看 ← 练习试卷
 };

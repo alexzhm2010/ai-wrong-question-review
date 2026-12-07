@@ -7,7 +7,7 @@
  */
 import Link from "next/link";
 import {
-    User, Settings2, LogOut, Tags, BarChart3, Activity, Layers,
+    User, Settings2, LogOut, Tags, BarChart3, Layers,
     ChevronRight, Bell, Shield, Info,
 } from "lucide-react";
 import { useSession, signOut } from "@/lib/supabase/session";
@@ -20,8 +20,7 @@ import { Button } from "@/components/ui/button";
 
 const SHORTCUTS = [
     { href: "/tags", label: "标签管理", desc: "知识点标签与分类", icon: Tags },
-    { href: "/stats", label: "统计中心", desc: "错题分布与趋势", icon: BarChart3 },
-    { href: "/mastery", label: "掌握度", desc: "各知识点掌握情况", icon: Activity },
+    { href: "/stats", label: "统计中心", desc: "错题分布与趋势、知识盲点", icon: BarChart3 },
     { href: "/batch", label: "批量进展", desc: "导入批次与历史记录", icon: Layers },
 ];
 

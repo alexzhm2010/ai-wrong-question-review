@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { BookOpen, CheckCircle2, CircleDashed, Flame, TrendingUp, Target } from "lucide-react";
+import { BookOpen, CheckCircle2, Flame, TrendingUp, Target } from "lucide-react";
 import type { StatsDashboardData } from "@/types/api";
 
 type Overview = StatsDashboardData["overview"];
@@ -17,17 +16,13 @@ const BAND_COLORS: Record<string, string> = {
 export function OverviewPanel({ data, subjects, onGoBlindspot }: { data: Overview; subjects: Subject[]; onGoBlindspot?: () => void }) {
   const learned = data.active - data.neverDone;
   const pct = (n: number, base: number) => (base > 0 ? Math.round((n / base) * 100) : 0);
-  const masteredPct = pct(data.mastered, data.active);
-  const weakPct = pct(data.wrongNotFixed, data.active);
-  const newPct = pct(data.neverDone, data.active);
-  const steadyPct = Math.max(0, 100 - masteredPct - weakPct - newPct);
 
   // 一句话建议
   let advice = "继续打印卷子、扫码批改，学情数据会越来越准。";
   if (data.neverDone > 0 && data.neverDone >= data.active * 0.5) {
-    advice = `还有 ${data.neverDone} 道题从没做过，先在「盲点诊断」里过一遍，收益最大。`;
+    advice = `还有 ${data.neverDone} 道题从没做过，打印一份卷子先过一遍，收益最大。`;
   } else if (data.wrongNotFixed > 0) {
-    advice = `${data.wrongNotFixed} 道题错过还没翻盘，去「盲点诊断」再练一轮就能拿下。`;
+    advice = `${data.wrongNotFixed} 道题错过还没翻盘，去「盲点诊断」按知识点集中练一轮就能拿下。`;
   } else if (data.mastered > 0) {
     advice = `已经有 ${data.mastered} 道题答对过、当前已掌握，保持节奏，去「今日卷」巩固。`;
   }
@@ -139,12 +134,6 @@ export function OverviewPanel({ data, subjects, onGoBlindspot }: { data: Overvie
             </div>
           )}
         </div>
-      </div>
-
-      <div className="text-center">
-        <Link href="/mastery" className="text-xs text-muted-foreground hover:underline">
-          查看完整掌握度明细 →
-        </Link>
       </div>
     </div>
   );

@@ -9,10 +9,10 @@
  *   4. 换一批时叠加 ±20 分抖动，保证分差大的题也能被换掉。
  * 选完再做一次知识点去重，避免整张卷子五道题都是同一个考点。
  *
- * 【做错题的间隔重做（2026-11-21 新增）】
- *   上次做错（lastResult=wrong）的题不立刻重做，而是「隔一周以上」再安排：
+ * 【做错题的间隔重做（2026-11-21 新增，2026-12-03 冷却期 7→14 天）】
+ *   上次做错（lastResult=wrong）的题不立刻重做，而是「隔两周以上」再安排：
  *   - 每道题按自己的 id 稳定地映射到一个 [WRONG_REDO_MIN_DAYS, MIN+SPREAD] 天的
- *     随机到期日；到期前处于冷却期，不进今日卷；到期后恢复原打分自然获得高优先级。
+ *     随机到期日（现为 14~21 天）；到期前处于冷却期，不进今日卷；到期后恢复原打分自然获得高优先级。
  *   - 随机到期日让不同错题分散到不同日期，加上「单卷重做题上限」，避免一堆错题
  *     扎堆进同一张卷子。同一道题的到期日恒定（只依赖 id + 上次作答时间），不会因
  *     换一批或刷新页面而漂移。
@@ -26,14 +26,15 @@
  *     只有这两类都不足以凑满一卷时，才用已到期（≥14 天）的做对题兜底；
  *   - 已掌握（熟练度 ≥1）的题仍按原规则永久移出（isMastered），不受本条影响。
  *
- * 【到期错题保底（2026-11-26 新增）】
- *   仅靠分层优先级时，若「没做过」的新题数量就超过卷子容量，tier 1（做错到期）
- *   会被整层挤掉，导致错题再也没有重做机会。因此主选择前先单独挑一轮到期错题，
- *   占住 redoCap（约 1/3）的名额，剩余位置才交给新题：
- *   - 冷却期规则一律不变：tier 4（做错未满 7~14 天）仍被彻底排除，
+ * 【到期错题保底 + 15% 重做上限（2026-11-26 新增，2026-12-03 改为 15%）】
+ *   题量涨到近 400 道后，每周只能做 2 张卷（约 40 题）。若到期错题按旧规则
+ *   占 1/3，卷子会被做过的题淹没、新题越堆越多，无法反映真实学情。新规则：
+ *   - 新题充足（未做题数 ≥ 卷容量）：主选择前先给 tier 1（做错到期）留一个
+ *     保底名额，但**所有做过的题合计不超过卷面 15%**（向下取整），其余留给新题；
+ *   - 新题不足：取消 15% 上限，按 tier + 分数优先级从已到期题里补足，不空卷；
+ *   - 冷却期规则一律不变：tier 4（做错未满 14~21 天）仍被彻底排除，
  *     tier 3（做对未满 14~21 天）仍只在题库见底时兜底；
- *   - 保底只给「已到期」的错题，不会让冷却中的错题提前出现；
- *   - redoCap 同时是单卷错题硬上限，保底不会让错题扎堆到一张卷里。
+ *   - 保底只给「已到期」的错题，不会让冷却中的错题提前出现。
  *
  * 【已安排未批改题的降权（2026-11-26 新增）】
  *   冷却只看 lastAttemptAt（真实作答时间），但「生成了卷子却没打印/没批改」的题
@@ -49,12 +50,12 @@ const DAY = 86_400_000;
 
 /**
  * 做错题的最小重做间隔（天）：上次做错后，至少隔这么多天才重新进今日卷。
- * 用户要求「间隔大于一周」，取 7 天为下限；配合下面的随机_SPREAD 一定 > 7 天。
+ * 2026-12-03 用户要求「冷却期拉长至 2 周」，下限从 7 天改为 14 天。
  */
-export const WRONG_REDO_MIN_DAYS = 7;
+export const WRONG_REDO_MIN_DAYS = 14;
 /**
  * 在最小间隔之上叠加的随机天数区间（天）。
- * 每道题按 id 得到 [0, SPREAD) 的稳定随机值，到期日落在第 7~14 天之间，
+ * 每道题按 id 得到 [0, SPREAD) 的稳定随机值，到期日落在第 14~21 天之间，
  * 于是不同错题分散到不同日期，不会全部在同一天到期、扎堆进一张卷。
  */
 export const WRONG_REDO_SPREAD_DAYS = 7;
@@ -111,7 +112,7 @@ function stableUnit(id: string): number {
     return ((h >>> 0) % 10000) / 10000; // 0~0.9999
 }
 
-/** 这道题上次做错后，重做的间隔天数（含随机，恒 > 7 天） */
+/** 这道题上次做错后，重做的间隔天数（含随机，恒 ≥ 14 天） */
 export function wrongRedoDelayDays(id: string): number {
     return WRONG_REDO_MIN_DAYS + stableUnit(id) * WRONG_REDO_SPREAD_DAYS;
 }
@@ -133,7 +134,7 @@ export function wrongRedoRemainingDays(
     return (lastAt + delay - now) / DAY;
 }
 
-/** 是否处于「做错后未满一周」的冷却期——冷却期内不进今日卷 */
+/** 是否处于「做错后未满两周」的冷却期——冷却期内不进今日卷 */
 export function isWrongRedoCoolingDown(
     item: ReviewCandidate,
     now: number = Date.now(),
@@ -179,9 +180,9 @@ export function isCorrectRedoCoolingDown(
  *   1 = 做错过且已到期（真错题，次优先）
  *   2 = 做对过且已到期（14~21 天长冷却之后，正常候选）
  *   3 = 做对冷却期（上次做对未满 14~21 天）——最后兜底：前面全都不够才用
- *   4 = 做错冷却期（上次做错未满 7~14 天）——完全排除，不进今日卷
+ *   4 = 做错冷却期（上次做错未满 14~21 天）——完全排除，不进今日卷
  * 用户原话「14 天内实在没题可选才选它」专指做对题（层 3）；做错题（层 4）沿用
- * 原有 7 天冷却规则，冷却期内一律不出现（不会"没题可选就破例选错题"）。
+ * 两周冷却规则，冷却期内一律不出现（不会"没题可选就破例选错题"）。
  * 已掌握/归档的题不在此列，由 pickReview 硬排除。
  */
 export const TIER_CORRECT_COOLDOWN = 3;
@@ -259,7 +260,7 @@ export function scoreItem(
     } else if (attempts === 0) {
         reason = ageDays >= 1 ? `入库 ${Math.round(ageDays)} 天，一直没做` : "新入库，先过一遍";
     } else if (item.lastResult === "wrong" && (daysSince ?? 0) >= WRONG_REDO_MIN_DAYS) {
-        // 到期重做：明确告诉用户「隔了一周，这次专门再练」
+        // 到期重做：明确告诉用户「隔了两周，这次专门再练」
         reason = `上次做错，已隔 ${Math.round(daysSince ?? 0)} 天，该重做`;
     } else if (wc >= 3) {
         reason = `错过 ${wc} 次，还没过关`;
@@ -326,13 +327,19 @@ export function pickReview<T extends ReviewCandidate>(
 
     // 同一知识点最多占 max(2, ceil(size/4)) 道，保证卷子覆盖面（软约束：凑不满时可突破）
     const cap = Math.max(2, Math.ceil(want / 4));
-    // 单张卷里「上次做错、这次到期重做」的题最多占约 1/3（至少 1 道）：
-    // 到期错题分数高，不设上限会全涌进一张卷；限量后分摊到不同日期。
-    const redoCap = Math.max(1, Math.floor(want / 3));
+
+    // 未做新题数量（skip 视为待补做的新题）。它决定本卷是否启用 15% 重做上限：
+    //   新题充足 → 做过的题合计 ≤15%，其余全给新题，保证周报/学情摸底反映真实水平；
+    //   新题不足 → 取消上限，按 tier + 分数优先级从已到期题里补足，不空卷。
+    const freshCount = candidates.filter((item) => !item.lastResult || item.lastResult === "skip").length;
+    const enoughFresh = freshCount >= want;
+    const redoCap = enoughFresh ? Math.floor(want * 0.15) : want;
+    // 「做过的题」含到期错题与到期做对题——两者都会污染摸底，统一受 15% 约束。
+    const isPrior = (r: { item: T }) => r.item.lastResult === "wrong" || r.item.lastResult === "correct";
+
     const used = new Map<string, number>();
     let redoUsed = 0;
     const picked: ReviewPick<T>[] = [];
-    const isRedo = (r: { item: T }) => r.item.lastResult === "wrong";
 
     /**
      * @param ignoreCap 知识点上限是软约束：主选择阶段遵守，凑不满时突破以填满卷子
@@ -340,10 +347,10 @@ export function pickReview<T extends ReviewCandidate>(
     const takeRow = (row: typeof scored[number], ignoreCap: boolean): boolean => {
         const key = knowledgeNames(row.item)[0] || "未分类";
         const n = used.get(key) || 0;
-        if (isRedo(row) && redoUsed >= redoCap) return false; // 重做硬上限（始终生效）
+        if (isPrior(row) && redoUsed >= redoCap) return false; // 做过的题硬上限（始终生效）
         if (n >= cap && !ignoreCap) return false;
         used.set(key, n + 1);
-        if (isRedo(row)) redoUsed += 1;
+        if (isPrior(row)) redoUsed += 1;
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         const { tier, ...pick } = row;
         picked.push(pick);
@@ -365,15 +372,16 @@ export function pickReview<T extends ReviewCandidate>(
         }
     };
 
-    // ① 到期错题保底：先单独挑一轮 tier 1（做错且已过冷却），最多 redoCap 道。
-    //    这样即使「没做过」的新题源源不断、数量超过卷子容量，到期错题也一定有
-    //    约 1/3 的重做名额，不会被新题整层挤掉而永远失去重做机会。
+    // ① 到期错题保底：仅在新题充足时执行，且受 15% 上限约束。
+    //    新题不足时跳过这一步——否则 tier 1 会先占满整卷，新题反而没机会出场；
+    //    跳过之后 ② 会按 tier 顺序先取新题、再按优先级取到期题，正是用户要的兜底方式。
     //    冷却中的错题（tier 4）已被上面的 filter 排除，不会借保底提前出现。
-    addFromTier((t) => t === 1, false, false);
+    if (enoughFresh) addFromTier((t) => t === 1, false, false);
     // ② 主选择：tier 0/1/2（没做过 / 做错到期 / 做对到期），遵守知识点上限，凑满剩余名额。
     //    保底已拿过的错题由 pickedIds 去重，自然不会重复入选。
     addFromTier((t) => t <= 2, false, false);
-    // ③ 二次回补：同一批题放宽知识点上限，凑满（题库小/知识点集中时不空着）
+    // ③ 二次回补：同一批题放宽知识点上限，凑满（题库小/知识点集中时不空着）。
+    //    15% 上限是硬约束，回补不会突破它——宁可少几道，也不让旧题淹没摸底。
     if (picked.length < want) addFromTier((t) => t <= 2, true, false);
     // ④ 最后兜底：做对冷却期（tier 3）——只有前面全都不够，才选 14 天内的做对题。
     //    对应用户「14 天内实在没题可选才选它」。做错冷却（tier 4）永远不参与。

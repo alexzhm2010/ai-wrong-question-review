@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-    Upload, BookOpen, Sparkles, User, Layers, Tags, BarChart3, Activity,
+    Upload, BookOpen, Sparkles, User, Layers, Tags, BarChart3,
     ChevronRight, Settings, Files,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,6 @@ const SIDE_GROUPS: { title: string; items: NavItem[] }[] = [
             { href: "/notebooks", label: "错题本", icon: BookOpen, match: ["/notebook"] },
             { href: "/review", label: "今日复习", icon: Sparkles, match: ["/practice"] },
             { href: "/papers", label: "练习试卷", icon: Files, match: ["/paper-view"] },
-            { href: "/mastery", label: "掌握度", icon: Activity },
         ],
     },
     {

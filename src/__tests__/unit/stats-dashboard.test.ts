@@ -176,21 +176,53 @@ describe("stats/dashboard 聚合", () => {
     expect(tag.itemIds).not.toContain("c");
   });
 
-  it("从没做过的题按学科聚合，且只带示例 id", async () => {
+  it("薄弱知识点按掌握率升序（最不会的在前），且带 unmastered / unmasteredIds", async () => {
+    // 电学 10 题对 8 题 → 掌握率 80%、未掌握 2；光学 2 题对 1 题 → 掌握率 50%、未掌握 1。
+    // 旧规则按未掌握数会把电学排前；新规则按掌握率升序，光学（50%）必须排前。
+    const tags = [
+      { id: "t1", name: "电学", subject: "physics" },
+      { id: "t2", name: "光学", subject: "physics" },
+    ];
+    const aItems = Array.from({ length: 10 }, (_, i) => ({
+      id: `a${i + 1}`,
+      ...(i < 8 ? { correctStreak: 1, lastResult: "correct" } : { wrongCount: 1, lastResult: "wrong" }),
+    }));
     feed({
-      items: [
-        { id: "1", subjectId: "s1", lastResult: null },
-        { id: "2", subjectId: "s1", lastResult: null },
-        { id: "3", subjectId: "s2", lastResult: null },
-        { id: "4", subjectId: "s1", lastResult: "correct" },
-      ],
-      subjects: [{ id: "s1", name: "数学" }, { id: "s2", name: "物理" }],
+      items: [...aItems, { id: "b1", correctStreak: 1, lastResult: "correct" }, { id: "b2", wrongCount: 1, lastResult: "wrong" }],
+      links: tags.flatMap((t) => (t.id === "t1" ? aItems.map((i) => i.id) : ["b1", "b2"]).map((id) => ({ A: id, B: t.id }))),
+      tags,
     });
     const body = await (await run()).json();
-    const bySub = body.blindspot.neverDoneBySubject;
-    expect(bySub.find((x: any) => x.subjectName === "数学").count).toBe(2);
-    expect(bySub.find((x: any) => x.subjectName === "物理").count).toBe(1);
-    expect(bySub.every((x: any) => x.ids.length <= 6)).toBe(true);
+    const list = body.blindspot.weakTags;
+    expect(list[0].name).toBe("光学");          // 掌握率 50% 最低，排最前
+    expect(list[0].rate).toBe(50);
+    expect(list[0].unmastered).toBe(1);
+    expect(list[0].unmasteredIds).toEqual(["b2"]);
+    expect(list[1].name).toBe("电学");          // 掌握率 80%，虽未掌握数更多仍排后
+    expect(list[1].rate).toBe(80);
+    expect(list[1].unmastered).toBe(2);
+    expect(list[1].unmasteredIds).toHaveLength(2);
+  });
+
+  it("盲点诊断不再返回已下线的两个模块字段", async () => {
+    feed({ items: [{ id: "a", lastResult: null }] });
+    const body = await (await run()).json();
+    expect(body.blindspot.neverDoneBySubject).toBeUndefined();
+    expect(body.blindspot.wrongNotFixed).toBeUndefined();
+  });
+
+  it("盲点诊断返回归档操作所需 id：masteredIds 排除归档、archivedIds 只含归档", async () => {
+    feed({
+      items: [
+        { id: "m1", correctStreak: 1, lastResult: "correct", masteryLevel: 2 },
+        { id: "m2", correctStreak: 2, lastResult: "correct", masteryLevel: 2 },
+        { id: "w1", correctStreak: 0, wrongCount: 1, lastResult: "wrong", masteryLevel: 0 },
+        { id: "ar1", correctStreak: 3, lastResult: "correct", masteryLevel: 3 },
+      ],
+    });
+    const body = await (await run()).json();
+    expect(body.blindspot.masteredIds.sort()).toEqual(["m1", "m2"]);
+    expect(body.blindspot.archivedIds).toEqual(["ar1"]);
   });
 
   it("气泡按第 3 层分类聚合，children 保留第 4 级知识点明细", async () => {
@@ -254,5 +286,34 @@ describe("stats/dashboard 聚合", () => {
     const s = Date.parse(body.weeklyReport.weekStart);
     const e = Date.parse(body.weeklyReport.weekEnd);
     expect(Math.round((e - s) / 86_400_000)).toBe(6);
+  });
+
+  it("周报按学科拆分本周作答，正确率与卷子数各自统计", async () => {
+    const now = new Date().toISOString();
+    feed({
+      items: [
+        { id: "a", subjectId: "s1", correctStreak: 1, lastResult: "correct", lastAttemptAt: now },
+        { id: "b", subjectId: "s1", wrongCount: 1, lastResult: "wrong", lastAttemptAt: now },
+        { id: "c", subjectId: "s2", wrongCount: 1, lastResult: "wrong", lastAttemptAt: now },
+      ],
+      subjects: [{ id: "s1", name: "数学" }, { id: "s2", name: "物理" }],
+      examItems: [
+        { paperCode: "P1", errorItemId: "a", verdict: "correct", judgedAt: now },
+        { paperCode: "P1", errorItemId: "b", verdict: "wrong", judgedAt: now },
+        { paperCode: "P2", errorItemId: "c", verdict: "blank", judgedAt: now },
+      ],
+    });
+    const body = await (await run()).json();
+    const by = body.weeklyReport.bySubject;
+    const math = by.find((x: any) => x.subject === "数学");
+    const phys = by.find((x: any) => x.subject === "物理");
+    expect(math).toMatchObject({
+      questionsAnswered: 2, correct: 1, wrong: 1, blank: 0, accuracy: 50, papers: 1, newMastered: 1,
+    });
+    expect(phys).toMatchObject({
+      questionsAnswered: 1, correct: 0, wrong: 0, blank: 1, accuracy: 0, papers: 1, newMastered: 0,
+    });
+    // 作答题数多的学科排前面
+    expect(by[0].subject).toBe("数学");
   });
 });

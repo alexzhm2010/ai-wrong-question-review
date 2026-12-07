@@ -26,17 +26,6 @@ function subjectLabel(key?: string | null): string {
   return SUBJECT_LABEL[key] || key;
 }
 
-/** 题干去公式，取一小段用于列表识别 */
-function brief(text?: string | null, len = 42): string {
-  const s = (text || "")
-    .replace(/\$[^$]*\$/g, " ")
-    .replace(/\\[a-zA-Z]+/g, " ")
-    .replace(/[{}$\\^_]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return s.length > len ? `${s.slice(0, len)}…` : s;
-}
-
 /** 兼容 "2026-11-29 14:08:39.437004+00" 这种非标准 ISO 时间戳 */
 function parseTime(s?: string | null): number {
   if (!s) return NaN;
@@ -175,30 +164,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       .map(([name, v]) => ({ name, ...v }))
       .sort((a, b) => b.total - a.total);
 
-    // ---- 盲点①：从没做过，按学科聚合（附示例 id，供点进去列题）----
-    const neverMap = new Map<string, { subjectId: string; subjectName: string; count: number; ids: string[] }>();
-    for (const i of active.filter((x) => !x.lastResult)) {
-      const key = i.subjectId || "__none__";
-      const cur = neverMap.get(key) || { subjectId: i.subjectId || "", subjectName: nameOf(i.subjectId), count: 0, ids: [] };
-      cur.count++;
-      if (cur.ids.length < 6) cur.ids.push(i.id);
-      neverMap.set(key, cur);
-    }
-    const neverDoneBySubject = [...neverMap.values()].sort((a, b) => b.count - a.count);
-
-    // ---- 盲点②：错过没翻盘（按错次降序，取前 30）----
-    const wrongNotFixedList = active
-      .filter((i) => Number(i.wrongCount || 0) >= 1 && Number(i.correctStreak || 0) < 1)
-      .sort((a, b) => Number(b.wrongCount || 0) - Number(a.wrongCount || 0))
-      .slice(0, 30)
-      .map((i) => ({
-        id: i.id,
-        brief: brief(i.questionText || i.ocrText),
-        wrongCount: Number(i.wrongCount || 0),
-        subjectName: nameOf(i.subjectId),
-      }));
-
-    // ---- 盲点④：复习节奏（到期可重做 / 冷却中）----
+    // ---- 盲点：复习节奏（到期可重做 / 冷却中）----
     let dueToday = 0;
     let cooldown = 0;
     for (const i of active) {
@@ -232,8 +198,14 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
     };
 
     // 四档口径：new 未做 / weak 做错没答对过 / steady 会过又忘了 / mastered 答对过(熟练度≥1)
-    type Band4 = { total: number; newCount: number; weak: number; steady: number; mastered: number; itemIds: string[] };
-    const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0, itemIds: [] });
+    type Band4 = {
+      total: number; newCount: number; weak: number; steady: number; mastered: number;
+      /** 该分类/知识点下所有题目 id（未归档） */
+      itemIds: string[];
+      /** 未掌握题目 id（band != mastered）。「打印全部未掌握」必须只带这些，否则会把已掌握题也打进去 */
+      unmasteredIds: string[];
+    };
+    const empty4 = (): Band4 => ({ total: 0, newCount: 0, weak: 0, steady: 0, mastered: 0, itemIds: [], unmasteredIds: [] });
     type Cat3 = Band4 & { name: string; subject: string; children: Array<Band4 & { name: string }> };
 
     // 分类聚合（气泡用）：key = subject|categoryName
@@ -245,7 +217,10 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
         const key = `${cat.subject}|${cat.name}`;
         const cur: Cat3 = catMap.get(key) || { ...empty4(), name: cat.name, subject: cat.subject, children: [] };
         cur.total++;
-        if (i.id) cur.itemIds.push(String(i.id));
+        if (i.id) {
+          cur.itemIds.push(String(i.id));
+          if (band !== "mastered") cur.unmasteredIds.push(String(i.id));
+        }
         if (band === "mastered") cur.mastered++;
         else if (band === "steady") cur.steady++;
         else if (band === "weak") cur.weak++;
@@ -257,7 +232,10 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
           cur.children.push(child);
         }
         child.total++;
-        if (i.id) child.itemIds.push(String(i.id));
+        if (i.id) {
+          child.itemIds.push(String(i.id));
+          if (band !== "mastered") child.unmasteredIds.push(String(i.id));
+        }
         if (band === "mastered") child.mastered++;
         else if (band === "steady") child.steady++;
         else if (band === "weak") child.weak++;
@@ -280,13 +258,23 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       }))
       .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total);
 
-    // 薄弱榜仍按第 4 级叶子知识点（保留原有诊断粒度）：从分类 children 摊平
+    // 薄弱榜按第 4 级叶子知识点（诊断粒度）。排序规则：
+    //   ① 掌握率（progress = mastered / total）从低到高——最不会的排最前；
+    //   ② 掌握率相同时，未掌握题数（含未做/做错/会过又忘）多的在前；
+    //   ③ 再相同时题量大的在前（样本更可信）。
+    //   只统计题量 ≥2 的知识点：只有 1 道题的知识点，四档分布没有参考意义。
     const leafFlat = allCats.flatMap((c) => c.children.map((ch) => ({ ...ch, subject: c.subject })));
-    let weakTags = leafFlat
+    const weakTags = leafFlat
       .filter((t) => t.total >= 2)
-      .sort((a, b) => a.progress - b.progress || b.weak - a.weak || b.total - a.total)
-      .slice(0, 10)
-      .map((t) => ({ ...t, subjectLabel: subjectLabel(t.subject), itemIds: t.itemIds }));
+      .map((t) => ({
+        ...t,
+        subjectLabel: subjectLabel(t.subject),
+        unmastered: t.total - t.mastered,
+        itemIds: t.itemIds,
+        unmasteredIds: t.unmasteredIds,
+      }))
+      .sort((a, b) => a.progress - b.progress || b.unmastered - a.unmastered || b.total - a.total)
+      .slice(0, 80);
 
     // 知识点地图：按学科分组的树（气泡 = 第 3 层分类，tags[].children = 第 4 级知识点）
     const mapBySubject = new Map<string, typeof allCats>();
@@ -316,10 +304,12 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
             name: x.name, total: x.total, newCount: x.newCount, weak: x.weak,
             steady: x.steady, mastered: x.mastered, progress: x.progress, rate: x.rate,
             itemIds: x.itemIds,
+            unmasteredIds: x.unmasteredIds,
             children: x.children.map((c) => ({
               name: c.name, total: c.total, newCount: c.newCount, weak: c.weak,
               steady: c.steady, mastered: c.mastered, progress: c.progress, rate: c.rate,
               itemIds: c.itemIds,
+              unmasteredIds: c.unmasteredIds,
             })),
           })),
         };
@@ -341,6 +331,49 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       (i) => Number(i.correctStreak || 0) >= 1 && inWeek(parseTime(i.lastAttemptAt)),
     ).length;
 
+    // ---- 周报 · 分学科 ----
+    // 判分记录只带 errorItemId，先建 题→学科 映射，再按学科汇总本周作答。
+    const subjectOfItem = new Map<string, string>();
+    for (const i of items) subjectOfItem.set(String(i.id), nameOf(i.subjectId));
+
+    type WkSub = {
+      subject: string; questionsAnswered: number; correct: number; wrong: number; blank: number;
+      newMastered: number; papers: Set<string>;
+    };
+    const wkBySub = new Map<string, WkSub>();
+    const wkSub = (name: string): WkSub => {
+      const cur = wkBySub.get(name) || {
+        subject: name, questionsAnswered: 0, correct: 0, wrong: 0, blank: 0, newMastered: 0, papers: new Set<string>(),
+      };
+      wkBySub.set(name, cur);
+      return cur;
+    };
+    for (const e of weekJudged) {
+      const cur = wkSub(subjectOfItem.get(String(e.errorItemId)) || "未分类");
+      cur.questionsAnswered++;
+      if (e.verdict === "correct" || e.verdict === "mastered") cur.correct++;
+      else if (e.verdict === "wrong") cur.wrong++;
+      else if (e.verdict === "blank") cur.blank++;
+      if (e.paperCode) cur.papers.add(String(e.paperCode));
+    }
+    for (const i of active) {
+      if (Number(i.correctStreak || 0) < 1) continue;
+      if (!inWeek(parseTime(i.lastAttemptAt))) continue;
+      wkSub(nameOf(i.subjectId)).newMastered++;
+    }
+    const weeklyBySubject = [...wkBySub.values()]
+      .map((x) => ({
+        subject: x.subject,
+        questionsAnswered: x.questionsAnswered,
+        correct: x.correct,
+        wrong: x.wrong,
+        blank: x.blank,
+        accuracy: x.questionsAnswered > 0 ? Math.round((x.correct / x.questionsAnswered) * 1000) / 10 : 0,
+        newMastered: x.newMastered,
+        papers: x.papers.size,
+      }))
+      .sort((a, b) => b.questionsAnswered - a.questionsAnswered || b.newMastered - a.newMastered);
+
     return json({
       overview: {
         total: items.length,
@@ -355,11 +388,12 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
       },
       subjects: subjectStats,
       blindspot: {
-        neverDoneBySubject,
-        wrongNotFixed: wrongNotFixedList,
         weakTags,
         dueToday,
         cooldown,
+        // 归档操作所需 id：只发 id 列表，前端不必再拉一次全量题目列表
+        masteredIds: active.filter((i) => Number(i.correctStreak || 0) >= 1).map((i) => String(i.id)),
+        archivedIds: items.filter((i) => isArchived(i)).map((i) => String(i.id)),
       },
       knowledgeMap,
       weeklyReport: {
@@ -372,6 +406,7 @@ async function handleStatsDashboard(ctx: RouteContext): Promise<Response | null>
         blank,
         accuracy,
         newMastered,
+        bySubject: weeklyBySubject,
         weakTop3: weakTags.slice(0, 3).map((t) => t.name),
         totalMastered: mastered,
         totalItems: items.length,

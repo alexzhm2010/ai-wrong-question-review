@@ -70,7 +70,7 @@ describe("scoreItem", () => {
             .toContain("错过 4 次");
         expect(scoreItem({ id: "b", wrongCount: 1, correctCount: 1, correctStreak: 0, lastResult: "wrong", lastAttemptAt: daysAgo(1) }, NOW).reason)
             .toContain("退回来了");
-        expect(scoreItem({ id: "c", wrongCount: 2, lastResult: "wrong", lastAttemptAt: daysAgo(9) }, NOW).reason)
+        expect(scoreItem({ id: "c", wrongCount: 2, lastResult: "wrong", lastAttemptAt: daysAgo(20) }, NOW).reason)
             .toContain("已隔");
     });
 
@@ -155,8 +155,8 @@ describe("estimateMinutes", () => {
  * 用户要求：上次做错的题间隔 > 7 天才重做；每题在随机日期到期；不要挤在一张卷。
  */
 describe("错题间隔重做：到期日计算", () => {
-    it("间隔永远大于一周（≥7 天），且不超过 7+spread 天", () => {
-        expect(WRONG_REDO_MIN_DAYS).toBe(7);
+    it("冷却期拉长至两周（≥14 天），且不超过 14+spread 天", () => {
+        expect(WRONG_REDO_MIN_DAYS).toBe(14);
         for (const id of ["a", "b", "c", "item-01", "xyz-999", "题目甲"]) {
             const d = wrongRedoDelayDays(id);
             expect(d).toBeGreaterThanOrEqual(WRONG_REDO_MIN_DAYS);
@@ -188,6 +188,10 @@ describe("错题间隔重做：冷却期判定", () => {
         expect(isWrongRedoCoolingDown({ id: "a", lastResult: "wrong", lastAttemptAt: daysAgo(1) }, NOW)).toBe(true);
     });
 
+    it("做错 10 天仍在两周冷却期内（旧规则下早已到期）", () => {
+        expect(isWrongRedoCoolingDown({ id: "a", lastResult: "wrong", lastAttemptAt: daysAgo(10) }, NOW)).toBe(true);
+    });
+
     it("做错很久（30 天前）已过冷却期", () => {
         expect(isWrongRedoCoolingDown({ id: "a", lastResult: "wrong", lastAttemptAt: daysAgo(30) }, NOW)).toBe(false);
     });
@@ -213,7 +217,7 @@ describe("错题间隔重做：挑题行为", () => {
     it("冷却期过后，做错的题恢复候选（且因高分获得优先）", () => {
         const staleWrong = {
             id: "stale-wrong", wrongCount: 9, correctCount: 0,
-            lastResult: "wrong" as const, lastAttemptAt: daysAgo(20), tags: [{ name: "X" }],
+            lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: "X" }],
         };
         const ids = pickReview([staleWrong], 5, { now: NOW }).map((p) => p.item.id);
         expect(ids).toContain("stale-wrong");
@@ -226,22 +230,27 @@ describe("错题间隔重做：挑题行为", () => {
         expect(pickReview(allCooling, 6, { now: NOW })).toHaveLength(0);
     });
 
-    it("一张卷里的重做题有上限，不会让到期错题扎堆（分摊到不同卷）", () => {
+    it("新题充足时到期错题 ≤15%；新题不足时才放开上限按优先级补足", () => {
         const manyStaleWrong = Array.from({ length: 30 }, (_, i) => ({
             id: `redo-${i}`, wrongCount: 9, correctCount: 0,
             lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: `K${i}` }],
         }));
-        const picked = pickReview(manyStaleWrong, 12, { now: NOW });
-        // 单卷最多 floor(12/3)=4 道重做题，且是硬上限：即使题库全是到期错题、
-        // 凑不满 12 道，也绝不把剩下的错题塞回来——这就是「不扎堆」。
-        const redoCount = picked.filter((p) => p.item.lastResult === "wrong").length;
-        expect(redoCount).toBe(4);
-        expect(picked.length).toBe(4); // 硬上限生效，不硬凑满
-        // 换一批（seed 不同）应拿到不同的重做题——它们分摊到不同批次/日期
-        const picked2 = pickReview(manyStaleWrong, 12, { now: NOW, seed: 1 });
-        const set1 = new Set(picked.map((p) => p.item.id));
-        const overlap = picked2.filter((p) => set1.has(p.item.id)).length;
-        expect(overlap).toBeLessThan(4); // 不会是同一批，说明分散到了不同卷
+        const manyNew = Array.from({ length: 40 }, (_, i) => ({
+            id: `fresh-${i}`, createdAt: daysAgo(3), tags: [{ name: `N${i % 8}` }],
+        }));
+        // 新题充足：20 道题里最多 floor(20*0.15)=3 道做过的题
+        const withNew = pickReview([...manyNew, ...manyStaleWrong], 20, { now: NOW });
+        const redoWithNew = withNew.filter((p) => p.item.lastResult === "wrong").length;
+        expect(redoWithNew).toBeLessThanOrEqual(3);
+        expect(withNew).toHaveLength(20);
+        // 新题不足（全是到期错题）：取消上限，按分数优先级取满，不空卷
+        const noNew = pickReview(manyStaleWrong, 12, { now: NOW });
+        expect(noNew).toHaveLength(12);
+        expect(noNew.every((p) => p.item.lastResult === "wrong")).toBe(true);
+        // 换一批应拿到不同的题，分摊到不同卷
+        const set1 = new Set(noNew.map((p) => p.item.id));
+        const noNew2 = pickReview(manyStaleWrong, 12, { now: NOW, seed: 1 });
+        expect(noNew2.filter((p) => set1.has(p.item.id)).length).toBeLessThan(12);
     });
 
     it("冷却期内换一批也绝不会出现刚做错的题", () => {
@@ -286,7 +295,7 @@ describe("做对题长冷却与选题优先级", () => {
 
     it("分层：没做过=0，做错到期=1，做对到期=2，做对冷却=3，做错冷却=4", () => {
         expect(reviewTier({ id: "a" }, NOW)).toBe(0);
-        expect(reviewTier({ id: "b", lastResult: "wrong", lastAttemptAt: daysAgo(20) }, NOW)).toBe(1);
+        expect(reviewTier({ id: "b", lastResult: "wrong", lastAttemptAt: daysAgo(30) }, NOW)).toBe(1);
         expect(reviewTier({ id: "c", lastResult: "correct", lastAttemptAt: daysAgo(20) }, NOW)).toBe(2);
         expect(reviewTier({ id: "d", lastResult: "correct", lastAttemptAt: daysAgo(2) }, NOW)).toBe(TIER_CORRECT_COOLDOWN);
         expect(reviewTier({ id: "e", lastResult: "wrong", lastAttemptAt: daysAgo(2) }, NOW)).toBe(TIER_WRONG_COOLDOWN);
@@ -331,11 +340,11 @@ describe("做对题长冷却与选题优先级", () => {
 });
 
 /**
- * 到期错题保底（2026-11-26）。
- * 用户要求：冷却期照旧严格保证，但新题再多也不能把「做错到期」的题整层饿死——
- * 它们必须拿到约 1/3 的重做名额，永远有再次练习的机会。
+ * 到期错题保底 + 15% 重做上限（2026-11-26 / 2026-12-03）。
+ * 用户要求：新题充足时做过的题最多占卷面 15%，保底只留 1 个名额；
+ * 新题不足时才放开上限、按优先级从到期题里补足。冷却期始终严格保证。
  */
-describe("到期错题保底：不被新题饿死", () => {
+describe("到期错题保底与 15% 上限", () => {
     const manyNew = Array.from({ length: 40 }, (_, i) => ({
         id: `new-${i}`, createdAt: daysAgo(3), tags: [{ name: `N${i % 8}` }],
     }));
@@ -346,21 +355,53 @@ describe("到期错题保底：不被新题饿死", () => {
             lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: `W${i}` }],
         }));
         const ids = pickReview([...manyNew, ...dueWrong], 12, { now: NOW }).map((p) => p.item.id);
-        // redoCap = floor(12/3) = 4，到期错题至少拿到 1 道保底
-        expect(ids.filter((id) => id.startsWith("due-")).length).toBeGreaterThanOrEqual(1);
+        // 新题足够：floor(12*0.15)=1，到期错题保底恰好 1 道，其余全给新题
+        expect(ids.filter((id) => id.startsWith("due-")).length).toBe(1);
         expect(ids).toHaveLength(12);
     });
 
-    it("保底名额不超过单卷重做上限（约 1/3），错题不扎堆", () => {
+    it("做过的题合计不超过 15%，到期做对题同样受限", () => {
         const dueWrong = Array.from({ length: 30 }, (_, i) => ({
             id: `due-${i}`, wrongCount: 9, correctCount: 0,
             lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: `W${i}` }],
         }));
         const ids = pickReview([...manyNew, ...dueWrong], 12, { now: NOW }).map((p) => p.item.id);
         const dueCount = ids.filter((id) => id.startsWith("due-")).length;
-        expect(dueCount).toBeGreaterThanOrEqual(1);
-        expect(dueCount).toBeLessThanOrEqual(4); // redoCap 硬上限
-        expect(ids).toHaveLength(12);
+        expect(dueCount).toBeLessThanOrEqual(1); // redoCap = floor(12*0.15) = 1
+
+        const staleCorrect = Array.from({ length: 30 }, (_, i) => ({
+            id: `sc-${i}`, lastResult: "correct" as const, lastAttemptAt: daysAgo(30), correctCount: 1,
+        }));
+        // 让 5 道新题处于「已安排未批改」而被跳过，迫使主选择去取到期做对题
+        const fresh20 = manyNew.slice(0, 20);
+        const scheduledAt = new Map(fresh20.slice(0, 5).map((x) => [x.id, NOW]));
+        const ids2 = pickReview([...fresh20, ...staleCorrect], 20, { now: NOW, scheduledAt }).map((p) => p.item.id);
+        const priorCount = ids2.filter((id) => id.startsWith("sc-")).length;
+        expect(priorCount).toBe(3); // floor(20*0.15) = 3，做对到期题同样不能超过 15%
+        expect(ids2).toHaveLength(20);
+    });
+
+    it("400 题真实场景：每周 2 张 20 题卷，旧题始终 ≤15%、未做题不断被消化", () => {
+        const fresh = Array.from({ length: 300 }, (_, i) => ({
+            id: `n-${i}`, createdAt: daysAgo(20), tags: [{ name: `N${i % 20}` }],
+        }));
+        const dueWrong = Array.from({ length: 60 }, (_, i) => ({
+            id: `w-${i}`, wrongCount: 3, lastResult: "wrong" as const,
+            lastAttemptAt: daysAgo(30), tags: [{ name: `W${i % 20}` }],
+        }));
+        const coolingWrong = Array.from({ length: 40 }, (_, i) => ({
+            id: `cw-${i}`, wrongCount: 5, lastResult: "wrong" as const, lastAttemptAt: daysAgo(2),
+        }));
+        const pool = [...fresh, ...dueWrong, ...coolingWrong];
+        for (let seed = 0; seed < 10; seed++) {
+            const picks = pickReview(pool, 20, { now: NOW, seed });
+            expect(picks).toHaveLength(20);
+            expect(picks.filter((p) => p.item.lastResult === "wrong").length).toBeLessThanOrEqual(3);
+            expect(picks.some((p) => p.item.id.startsWith("cw-"))).toBe(false);
+        }
+        // 两张卷合计消化 40 道新题/旧题，且旧题最多 6 道
+        const week = [...pickReview(pool, 20, { now: NOW, seed: 0 }), ...pickReview(pool, 20, { now: NOW, seed: 1 })];
+        expect(week.filter((p) => !p.item.lastResult).length).toBeGreaterThanOrEqual(34);
     });
 
     it("保底绝不让冷却中的错题提前出现（新题再多也一样）", () => {
@@ -397,10 +438,10 @@ describe("已安排未批改的题不连日出现", () => {
     it("刚被安排过、还没作答的题，有其它候选时不入选", () => {
         // 两道到期错题，其中一道今天刚被排进过卷（还没批改），另一批新题充足
         const staleWrongA = {
-            id: "picked", wrongCount: 9, lastResult: "wrong" as const, lastAttemptAt: daysAgo(20), tags: [{ name: "A" }],
+            id: "picked", wrongCount: 9, lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: "A" }],
         };
         const staleWrongB = {
-            id: "fresh", wrongCount: 9, lastResult: "wrong" as const, lastAttemptAt: daysAgo(20), tags: [{ name: "B" }],
+            id: "fresh", wrongCount: 9, lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: "B" }],
         };
         const fresh = Array.from({ length: 20 }, (_, i) => ({
             id: `new-${i}`, createdAt: daysAgo(2), tags: [{ name: `N${i}` }],
@@ -416,7 +457,8 @@ describe("已安排未批改的题不连日出现", () => {
         const staleWrong = {
             id: "done", wrongCount: 9, lastResult: "wrong" as const, lastAttemptAt: daysAgo(30), tags: [{ name: "A" }],
         };
-        const fresh = Array.from({ length: 8 }, (_, i) => ({ id: `n-${i}`, createdAt: daysAgo(2) }));
+        // 新题只有 3 道（不足 6 道卷容量），才允许从到期错题里按优先级补足
+        const fresh = Array.from({ length: 3 }, (_, i) => ({ id: `n-${i}`, createdAt: daysAgo(2) }));
         // 安排时间是 40 天前，作答是 30 天前（已过错题冷却）→ 已作答，不算 pending
         const scheduledAt = new Map<string, number>([["done", NOW - 40 * 86_400_000]]);
         const ids = pickReview([staleWrong, ...fresh], 6, { now: NOW, scheduledAt }).map((p) => p.item.id);

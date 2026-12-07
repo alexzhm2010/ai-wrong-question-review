@@ -10,7 +10,7 @@ import { apiClient } from "@/lib/api-client";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { daysUntilExpiry, formatMoney, getQuotaStatus } from "@/lib/quota-status";
+import { formatMoney, formatTokens, getQuotaStatus } from "@/lib/quota-status";
 import type { AiQuotaResponse } from "@/types/api";
 
 const STATUS_STYLES: Record<string, string> = {
@@ -107,10 +107,9 @@ export function AiQuotaCard() {
         unknown: q?.statusUnknown || "未知",
     }[status];
 
-    const daysLeft = daysUntilExpiry(expireAt);
-    const nearExpiry = daysLeft !== null && daysLeft >= 0 && daysLeft <= 7;
     const blocked = !!data?.availability && data.availability.allowed === false;
     const balance = data?.balance;
+    const freeTokens = data?.freeTokens;
     const consoleUrl = data?.consoleUrl || VOLC_CONSOLE_FALLBACK;
     const sourceLabel = {
         "volc-api": q?.sourceVolcApi || "服务端自动同步",
@@ -209,56 +208,59 @@ export function AiQuotaCard() {
                     {data.message || q?.error}
                 </div>
             ) : (
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 sm:grid-cols-2">
                     <div className="rounded-md border bg-background p-3">
-                        <p className="text-xs text-muted-foreground">{q?.availableBalance || "账户可用余额"}</p>
+                        <p className="text-xs text-muted-foreground">{q?.cashBalance || "现金余额"}</p>
                         <p className="mt-1 text-xl font-semibold">
-                            {formatMoney(balance?.availableAmount, balance?.currency)}
+                            {formatMoney(balance?.availableCashAmount, balance?.currency)}
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
-                            {q?.cashBalance || "现金余额"}: {formatMoney(balance?.availableCashAmount, balance?.currency)}
+                            {q?.availableBalance || "账户可用"}: {formatMoney(balance?.availableAmount, balance?.currency)}
                         </p>
                     </div>
                     <div className="rounded-md border bg-background p-3">
-                        <p className="text-xs text-muted-foreground">{q?.balanceSource || "余额来源"}</p>
-                        <p className="mt-1 text-base font-semibold">{sourceLabel}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            {data.fetchedAt
-                                ? `${q?.syncedAt || "同步于"} ${new Date(data.fetchedAt).toLocaleString()}`
-                                : q?.autoSyncOff || "自动同步未开启"}
-                        </p>
-                    </div>
-                    <div
-                        className={cn(
-                            "rounded-md border bg-background p-3",
-                            daysLeft !== null && daysLeft < 0
-                                ? "border-red-300 dark:border-red-900"
-                                : nearExpiry
-                                    ? "border-amber-300 dark:border-amber-900"
-                                    : ""
+                        <p className="text-xs text-muted-foreground">{q?.freeTokens || "免费推理额度"}</p>
+                        {freeTokens ? (
+                            <>
+                                <p className="mt-1 text-xl font-semibold text-green-700 dark:text-green-400">
+                                    {formatTokens(freeTokens.remaining)}
+                                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                        / {formatTokens(freeTokens.total)}
+                                    </span>
+                                </p>
+                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                    <div
+                                        className="h-full rounded-full bg-green-500"
+                                        style={{
+                                            width: `${Math.min(100, Math.max(0, (freeTokens.remaining / freeTokens.total) * 100))}%`,
+                                        }}
+                                    />
+                                </div>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    {q?.used || "已用"} {formatTokens(freeTokens.consumed)}
+                                    {freeTokens.syncTime
+                                        ? ` · ${q?.syncedAt || "同步于"} ${new Date(freeTokens.syncTime).toLocaleDateString()}`
+                                        : ""}
+                                </p>
+                            </>
+                        ) : (
+                            <>
+                                <p className="mt-1 text-xl font-semibold text-muted-foreground">--</p>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    {q?.freeTokensUnavailable || "未取到，可为服务端 IAM 密钥开通方舟只读权限后刷新"}
+                                </p>
+                            </>
                         )}
-                    >
-                        <p className="text-xs text-muted-foreground">{q?.freeQuotaExpiry || "免费额度到期日"}</p>
-                        <p className="mt-1 text-xl font-semibold">{expireAt || q?.noExpiry || "未填写"}</p>
-                        <p
-                            className={cn(
-                                "mt-1 text-xs text-muted-foreground",
-                                daysLeft !== null && daysLeft < 0
-                                    ? "font-medium text-red-600 dark:text-red-400"
-                                    : nearExpiry
-                                        ? "font-medium text-amber-600 dark:text-amber-400"
-                                        : ""
-                            )}
-                        >
-                            {daysLeft === null
-                                ? ""
-                                : daysLeft < 0
-                                    ? q?.expired || "已过期"
-                                    : `${daysLeft} ${q?.daysLeft || "天后到期"}`}
-                        </p>
                     </div>
                 </div>
             )}
+
+            <p className="text-xs text-muted-foreground">
+                {q?.balanceSource || "余额来源"}: {sourceLabel}
+                {data?.fetchedAt
+                    ? ` · ${q?.syncedAt || "同步于"} ${new Date(data.fetchedAt).toLocaleString()}`
+                    : ""}
+            </p>
 
             {data?.provider && (
                 <p className="text-xs text-muted-foreground">

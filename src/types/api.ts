@@ -180,6 +180,14 @@ export interface AiQuotaResponse {
         availableCashAmount: number | null;
         creditAmount: number;
     };
+    /** 火山方舟免费推理额度（GetModelActivation WithFreeUsage），服务端同步；未取到时为 null */
+    freeTokens?: {
+        total: number;
+        consumed: number;
+        remaining: number;
+        syncTime: string | null;
+        type: string;
+    } | null;
     /** 余额来源：volc-api=服务端自动同步，manual=从控制台手动录入，none=尚未同步 */
     source?: 'volc-api' | 'manual' | 'none';
     /** 余额数据时间（ISO） */
@@ -232,16 +240,23 @@ export interface StatsDashboardData {
         mastered: number;
     }>;
     blindspot: {
-        neverDoneBySubject: Array<{ subjectId: string; subjectName: string; count: number; ids: string[] }>;
-        wrongNotFixed: Array<{ id: string; brief: string; wrongCount: number; subjectName: string }>;
+        /** 最薄弱知识点：按未掌握题数降序（详见后端注释的排序规则），前端按学科筛选后再取前 N */
         weakTags: Array<{
             name: string; subject: string; subjectLabel: string;
             total: number; newCount: number; weak: number; steady: number; mastered: number;
+            /** 未掌握题数 = total - mastered（含未做 / 做错 / 会过又忘） */
+            unmastered: number;
             progress: number; rate: number;
             itemIds?: string[];
+            /** 未掌握题目 id，点击「练这几题」直接带去打印页 */
+            unmasteredIds?: string[];
         }>;
         dueToday: number;
         cooldown: number;
+        /** 已掌握（熟练度≥1、未归档）题目 id，供批量归档使用 */
+        masteredIds?: string[];
+        /** 已归档题目 id，供批量取消归档使用 */
+        archivedIds?: string[];
     };
     knowledgeMap: Array<{
         subject: string;
@@ -257,14 +272,17 @@ export interface StatsDashboardData {
             name: string; total: number;
             newCount: number; weak: number; steady: number; mastered: number;
             progress: number; rate: number;
-            /** 该分类下所有题目 id（统计口径、未归档），用于打印全部未掌握 */
+            /** 该分类下所有题目 id（统计口径、未归档） */
             itemIds?: string[];
+            /** 该分类下未掌握题目 id（非 mastered），用于「打印全部未掌握」精确对账 */
+            unmasteredIds?: string[];
             /** 第 4 级叶子知识点明细：点分类气泡后展开展示 */
             children: Array<{
                 name: string; total: number;
                 newCount: number; weak: number; steady: number; mastered: number;
                 progress: number; rate: number;
                 itemIds?: string[];
+                unmasteredIds?: string[];
             }>;
         }>;
     }>;
@@ -278,6 +296,18 @@ export interface StatsDashboardData {
         blank: number;
         accuracy: number;
         newMastered: number;
+        /** 分学科本周表现（按作答题数降序）；无数据的学科不出现 */
+        bySubject: Array<{
+            subject: string;
+            questionsAnswered: number;
+            correct: number;
+            wrong: number;
+            blank: number;
+            accuracy: number;
+            newMastered: number;
+            /** 该学科本周涉及的卷子数 */
+            papers: number;
+        }>;
         weakTop3: string[];
         totalMastered: number;
         totalItems: number;

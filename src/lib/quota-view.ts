@@ -16,6 +16,31 @@ export const VOLC_PROVIDER = {
 /** 火山引擎费用中心 → 资金账户 → 账户余额 */
 export const VOLC_CONSOLE_URL = "https://console.volcengine.com/finance/fund/account-balance";
 
+/** 火山方舟免费推理额度视图（来自 GetModelActivation WithFreeUsage，服务端同步） */
+export interface FreeTokensView {
+  total: number;
+  consumed: number;
+  remaining: number;
+  syncTime: string | null;
+  type: string;
+}
+
+/** 从快照 raw.FreeUsage 解析免费推理额度；缺失或非法返回 null。 */
+export function parseFreeTokens(raw: Record<string, any> | null | undefined): FreeTokensView | null {
+  const fu = raw?.FreeUsage ?? raw?.freeUsage;
+  if (!fu || typeof fu !== "object") return null;
+  const total = Number(fu.total);
+  const consumed = Number(fu.consumed);
+  if (!Number.isFinite(total) || total <= 0) return null;
+  return {
+    total,
+    consumed: Number.isFinite(consumed) ? consumed : 0,
+    remaining: Math.max(0, total - (Number.isFinite(consumed) ? consumed : 0)),
+    syncTime: fu.syncTime ? String(fu.syncTime) : null,
+    type: fu.type ? String(fu.type) : "FreeInference",
+  };
+}
+
 export const DEFAULT_QUOTA_SETTINGS: Record<string, any> = {
   warnThreshold: 20,
   freeQuotaExpireAt: "",
@@ -76,6 +101,7 @@ export function buildQuotaView(
     source,
     fetchedAt,
     consoleUrl: VOLC_CONSOLE_URL,
+    freeTokens: parseFreeTokens(snap?.raw),
     autoSyncConfigured: settings.autoSyncConfigured === true,
     message: amount === null ? "尚未同步火山方舟账户余额" : undefined,
     settings: {

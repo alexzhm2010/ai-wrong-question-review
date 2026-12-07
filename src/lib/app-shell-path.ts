@@ -45,7 +45,7 @@ export function activeTabKey(pathname: string | null | undefined): string {
     // 练习试卷（含查看页）单独成 Tab：扫码批卷与归档已合并到这里
     if (p.startsWith("/papers") || p.startsWith("/paper-view")) return "/papers";
     if (
-        p.startsWith("/review") || p.startsWith("/mastery") || p.startsWith("/practice")
+        p.startsWith("/review") || p.startsWith("/practice")
     ) return "/review";
     if (
         p.startsWith("/me") || p.startsWith("/tags") || p.startsWith("/stats") ||

@@ -12,7 +12,10 @@
  *  - 用户点「刷新」时 force=true，跳过节流立即查；
  *  - 运维可用 SUPABASE_SERVICE_ROLE_KEY 作 Bearer 直接调用做自检。
  */
-import { queryVolcBalance } from "../_shared/volc-billing.ts";
+import { queryVolcBalance, queryFreeUsage } from "../_shared/volc-billing.ts";
+
+/** 与 ai-proxy / 前端 quota-view 保持一致：当前线上生效的推理模型 */
+const FOUNDATION_MODEL = Deno.env.get("OPENAI_MODEL") || "doubao-seed-2-1-lite-260915";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -148,6 +151,20 @@ Deno.serve(async (req: Request) => {
     return json({ error: "VOLC_BILLING_EMPTY_RESULT", hasFallback: !!prev }, 502);
   }
 
+  // 免费推理额度：查询失败不拖垮余额同步，降级时沿用上一份快照的 FreeUsage
+  let freeUsage: Awaited<ReturnType<typeof queryFreeUsage>> =
+    prev?.raw?.FreeUsage ?? null;
+  let freeUsageError: string | null = null;
+  try {
+    const queried = await queryFreeUsage(
+      { accessKeyId: VOLC_AK, secretAccessKey: VOLC_SK },
+      FOUNDATION_MODEL,
+    );
+    if (queried) freeUsage = queried;
+  } catch (e) {
+    freeUsageError = e instanceof Error ? e.message : String(e);
+  }
+
   const settings = await readQuotaSettings();
   const expiry = String(settings.freeQuotaExpireAt || "");
   const expiryMs = expiry ? new Date(`${expiry}T23:59:59+08:00`).getTime() : NaN;
@@ -161,6 +178,7 @@ Deno.serve(async (req: Request) => {
     ArrearsBalance: balance.arrearsAmount,
     FreezeAmount: balance.frozenAmount,
     Currency: balance.currency,
+    FreeUsage: freeUsage,
   };
 
   const capturedAt = new Date().toISOString();
@@ -198,6 +216,8 @@ Deno.serve(async (req: Request) => {
     balance: balance.availableAmount,
     cashBalance: balance.cashAmount,
     currency: balance.currency,
+    freeUsage,
+    ...(freeUsageError ? { freeUsageError } : {}),
     capturedAt,
   });
 });

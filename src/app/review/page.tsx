@@ -335,7 +335,7 @@ export default function ReviewPage() {
                     <div className="flex-1 min-w-0">
                         <h1 className="text-base sm:text-lg font-bold leading-tight">今日复习卷</h1>
                         <p className="text-[11px] text-muted-foreground">
-                            {picks.length} 道 · 约 {minutes} 分钟 · 新题与错题优先 · 做错隔一周、做对隔两周以上
+                            {picks.length} 道 · 约 {minutes} 分钟 · 新题优先 · 做错/做对均隔两周以上 · 做过题最多占 15%
                         </p>
                     </div>
                     <button
@@ -388,9 +388,6 @@ export default function ReviewPage() {
                             {n} 道
                         </button>
                     ))}
-                    <Link href="/mastery" className="ml-auto text-[11px] text-muted-foreground underline">
-                        看掌握度
-                    </Link>
                 </div>
 
                 {/* 学科多选：默认全选，选择会记住；清空后提示用户重新选 */}
@@ -442,7 +439,7 @@ export default function ReviewPage() {
                                 <>
                                     <p className="text-sm text-foreground/80">今天没有安排新的复习题</p>
                                     <p className="mt-2 text-[11px] text-muted-foreground">
-                                        {coolingDownCount > 0 && <>有 {coolingDownCount} 道上次做错的题，按「隔一周再重做」的规则还没到期；</>}
+                                        {coolingDownCount > 0 && <>有 {coolingDownCount} 道上次做错的题，按「隔两周再重做」的规则还没到期；</>}
                                         {correctCoolingCount > 0 && <>另有 {correctCoolingCount} 道上次做对的题，按「隔两周以上再巩固」的规则还在冷却。</>}
                                         到期后会自动安排进来。
                                     </p>

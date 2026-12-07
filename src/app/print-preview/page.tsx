@@ -83,7 +83,7 @@ function readPayloadIds(): string[] {
     }
 }
 
-/** URL 上是不是带着别的筛选条件（掌握度页按知识点进来就是 ?tag=） */
+/** URL 上是不是带着别的筛选条件（盲点诊断按知识点进来就是 ?tag=） */
 function hasUrlScope(sp: URLSearchParams): boolean {
     return ["tag", "subjectId", "gradeSemester", "chapter", "query", "mastery", "timeRange"].some(
         (k) => !!sp.get(k),
@@ -179,7 +179,7 @@ function PrintPreviewContent() {
      * 取数。三条路：
      *   1. URL 带 ids（批改页「重做这 N 道」、今日卷）—— 只取这几道；
      *   2. 错题本多选后跳转，ids 在 sessionStorage 里 —— 同样只取这几道；
-     *   3. 掌握度页按知识点进来，只有 tag —— 按 tag 取。
+     *   3. 盲点诊断按知识点进来，只有 tag —— 按 tag 取。
      * 没有选择也没有条件时给空态，不再默默打印整库。
      */
     const fetchItems = useCallback(async () => {
